@@ -1,0 +1,2 @@
+exec=/bin/klogd -n
+respawn=yes

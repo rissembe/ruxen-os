@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Compatibilité Windows
+TryExec=ruxen-wine
+Exec=ruxen-wine %f
+Icon=ruxen-wine
+Terminal=false
+Categories=Utility;
+MimeType=application/x-ms-dos-executable;application/vnd.microsoft.portable-executable;
+NoDisplay=true

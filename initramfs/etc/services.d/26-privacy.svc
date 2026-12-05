@@ -1,0 +1,2 @@
+exec=/etc/ruxen-privacy apply
+oneshot=yes

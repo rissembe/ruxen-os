@@ -1,0 +1,611 @@
+#!/bin/sh
+# Ruxen OS — utilitaire de disque (moteur root, appelé par `ruxen-admin disk …`).
+# Contrat (utilisé par ruxen-admin disk) :
+#   list, info, check, repair, erase, format-partition, rename, eject,
+#   mount, unmount, encrypt, unlock, lock, smart, image-create, benchmark,
+#   vault-create, vault-open, vault-close, vault-list, veracrypt-open.
+# Sorties : lignes `clé=valeur` ou tabulées sur stdout, progression `progress=NN`
+# sur stderr, messages d'erreur en français sur stderr.
+# Phrases de passe : lues sur stdin, jamais en argument ni dans un journal.
+# Codes de sortie : 0 = ok, 1 = usage, 2 = refus (système, occupé, chemin), 3 = erreur.
+# Aucune écriture sur un disque physique hors action explicitement confirmée
+# (--yes-erase) et hors disque système, qui est toujours refusé.
+set -u
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+umask 022
+
+TAB=$(printf '\t')
+NL='
+'
+DATA=/data/system
+
+# ---- appelant (uid réel transmis par ruxen-admin) ---------------------------
+uid=${RUXEN_CALLER_UID:-${SUDO_UID:-0}}
+user=$(awk -F: -v u="$uid" '$3==u {print $1; exit}' /etc/passwd)
+home=$(awk -F: -v u="$uid" '$3==u {print $6; exit}' /etc/passwd)
+[ -n "$user" ] || user=root
+[ -n "$home" ] || home=/root
+
+# ---- disque système (toujours protégé) --------------------------------------
+root_id=$(findmnt -rn -o MAJ:MIN / 2>/dev/null | awk 'NR==1 {print $1}')
+system_disk=
+if [ -n "$root_id" ] && [ -d "/sys/dev/block/$root_id" ]; then
+    root_sys=$(readlink -f "/sys/dev/block/$root_id")
+    if [ -f "$root_sys/partition" ]; then system_disk=$(basename "$(dirname "$root_sys")"); else system_disk=${root_sys##*/}; fi
+fi
+
+# ---- utilitaires --------------------------------------------------------------
+die() { printf '%s\n' "$2" >&2; exit "$1"; }
+usage() { printf '%s\n' "Usage : ruxen-disk <commande> … (voir docs/disques-et-chiffrement.md)" >&2; exit 1; }
+progress() { printf 'progress=%s\n' "$1" >&2; }
+
+valid_dev() {
+    case "${1:-}" in ''|*[!a-z0-9]*) return 1 ;; esac
+    case "$1" in *[a-z]*) ;; *) return 1 ;; esac
+    case "$1" in *[0-9]*) ;; *) return 1 ;; esac
+    [ -b "/dev/$1" ] || [ -b "/dev/mapper/$1" ] || return 1
+    return 0
+}
+# Chemin de nœud : /dev/<nom> ou /dev/mapper/<nom> pour les mappings chiffrés.
+dev_path() {
+    case "$1" in *-*) echo "/dev/mapper/$1" ;; *) echo "/dev/$1" ;; esac
+}
+# Disque parent d'un périphérique (partition ou mapping).
+parent_disk() {
+    local sys p
+    sys=$(readlink -f "/sys/class/block/$1" 2>/dev/null) || return 1
+    if [ -f "$sys/partition" ]; then p=$(dirname "$sys"); else p=$sys; fi
+    # Un mapping dm- a pour parent le périphérique de ses slaves.
+    case "${p##*/}" in dm-*) 
+        local slave
+        slave=$(ls "/sys/class/block/${p##*/}/slaves" 2>/dev/null | head -n 1)
+        [ -n "$slave" ] && { parent_disk "$slave"; return 0; }
+        echo "${p##*/}"; return 0 ;; esac
+    echo "${p##*/}"
+}
+is_system() { [ -n "$system_disk" ] && [ "$(parent_disk "$1")" = "$system_disk" ]; }
+refuse_system() { is_system "$1" && die 2 "Le disque système ($system_disk) est protégé : aucune modification n'est autorisée dessus."; }
+
+parts_of() { # partitions d'un disque
+    local entry part
+    for entry in /sys/class/block/"$1"*/partition; do
+        [ -f "$entry" ] || continue
+        part=$(dirname "$entry"); echo "${part##*/}"
+    done
+}
+fs_of() { blkid -o value -s TYPE "$(dev_path "$1")" 2>/dev/null || :; }
+label_of() { blkid -o value -s LABEL "$(dev_path "$1")" 2>/dev/null | tr "$TAB\r$NL" '   ' || :; }
+# Type de chiffrement : luks (LUKS2) ou veracrypt (magique « VERA » à l'offset 65536).
+enc_of() {
+    local t magic
+    t=$(fs_of "$1")
+    [ "$t" = "crypto_LUKS" ] && { echo luks; return 0; }
+    magic=$(dd if="$(dev_path "$1")" bs=1 skip=65536 count=4 2>/dev/null || :)
+    [ "$magic" = "VERA" ] && { echo veracrypt; return 0; }
+    echo ""
+}
+mounted_at() { findmnt -rn -S "$(dev_path "$1")" -o TARGET 2>/dev/null | head -n 1 || :; }
+human() { awk -v b="$1" 'BEGIN { u[0]="o"; u[1]="Kio"; u[2]="Mio"; u[3]="Gio"; u[4]="Tio"; i=0; while (b>=1024 && i<4) { b/=1024; i++ } printf "%.1f %s", b, u[i] }'; }
+model_of() {
+    local d m
+    d=$(parent_disk "$1"); [ -n "$d" ] || d=$1
+    m=$(cat "/sys/block/$d/device/model" 2>/dev/null | tr "$TAB\r$NL" '   ' || :)
+    [ -n "$m" ] || m="Disque $d"
+    echo "$m"
+}
+amovible_of() {
+    local d
+    d=$(parent_disk "$1"); [ -n "$d" ] || d=$1
+    case "$d" in loop*|dm-*) echo 0; return 0 ;; esac
+    if [ -d "/sys/block/$d" ]; then
+        case "$(readlink -f /sys/block/$d)" in */usb*/*) echo 1; return 0 ;; esac
+        [ "$(cat /sys/block/$d/removable 2>/dev/null || echo 0)" = 1 ] && { echo 1; return 0; }
+        case "$d" in mmcblk*) echo 1; return 0 ;; esac
+    fi
+    echo 0
+}
+safe_name() { printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_' | cut -c1-64; }
+mount_dir_for() { # point de montage dans /media/<utilisateur>/<étiquette>
+    local label safe
+    label=$(label_of "$1"); [ -n "$label" ] || label="Disque $1"
+    safe=$(safe_name "$label"); [ -n "$safe" ] || safe="disque"
+    echo "/media/$user/$safe"
+}
+
+valid_path() { # sous le HOME de l'appelant ou sous /media ; jamais de « .. »
+    local p=$1 n
+    n=${#p}
+    [ "$n" -ge 2 ] && [ "$n" -le 4096 ] || return 1
+    case "$p" in /media/*) ;; "$home"/*) ;; *) return 1 ;; esac
+    case "$p" in *"$NL"*|*"$TAB"*) return 1 ;; esac
+    local rest=$p seg
+    rest=${rest#/}
+    while [ -n "$rest" ]; do
+        seg=${rest%%/*}
+        [ "$seg" = ".." ] && return 1
+        [ "$seg" = "$rest" ] && rest= || rest=${rest#*/}
+    done
+    return 0
+}
+
+# Monte un volume (clair ou déverrouillé) dans /media/<utilisateur>/<étiquette>.
+do_mount() {
+    local dev=$1 type opts point old
+    valid_dev "$dev" || die 1 "Périphérique invalide : $dev"
+    old=$(mounted_at "$dev")
+    if [ -n "$old" ]; then printf 'monté=%s\n' "$old"; return 0; fi
+    type=$(fs_of "$dev")
+    opts="nosuid,nodev"
+    case "$type" in
+      vfat|exfat) opts="$opts,uid=$uid,gid=$uid,umask=022" ;;
+      ntfs|ntfs3) type=ntfs3; opts="$opts,uid=$uid,gid=$uid,umask=022" ;;
+      ext2|ext3|ext4) : ;;
+      iso9660|udf) opts="$opts,ro" ;;
+      crypto_LUKS) die 2 "Ce volume est chiffré et verrouillé : utilisez « unlock » ou « veracrypt-open »." ;;
+      "") die 2 "Aucun système de fichiers reconnu sur $dev." ;;
+      *) die 2 "Système de fichiers non pris en charge : $type" ;;
+    esac
+    point=$(mount_dir_for "$dev")
+    mkdir -p "/media/$user" "$point"
+    chmod 755 "/media/$user"
+    mount -t "$type" -o "$opts" "$(dev_path "$dev")" "$point" || die 3 "Impossible de monter $dev sur $point."
+    printf 'monté=%s\n' "$point"
+}
+do_umount() {
+    local dev=$1 point
+    valid_dev "$dev" || die 1 "Périphérique invalide : $dev"
+    point=$(mounted_at "$dev")
+    [ -n "$point" ] || { printf 'non-monté=1\n'; return 0; }
+    case "$point" in "/media/$user/"*|/run/media/*) : ;; *) die 2 "Ce volume n'est pas monté par Ruxen : $point" ;; esac
+    sync
+    umount "$point" || die 3 "Impossible de démonter $point."
+    rmdir "$point" 2>/dev/null || :
+    printf 'démonté=%s\n' "$point"
+}
+umount_tree() { # démonte le périphérique et toutes ses partitions
+    local dev=$1 p
+    do_umount "$dev" 2>/dev/null || :
+    for p in $(parts_of "$(parent_disk "$dev")"); do
+        [ "$p" = "$dev" ] && continue
+        is_system "$p" && continue
+        do_umount "$p" 2>/dev/null || :
+    done
+}
+
+# fsck en lecture seule (check) ou réparateur (repair) selon le système de fichiers.
+fsck_run() { # $1 = dev, $2 = -n (lecture seule) ou -y/-a (réparation)
+    local dev=$1 mode=$2 type
+    type=$(fs_of "$dev")
+    case "$type" in
+      ext2|ext3|ext4) e2fsck $mode "$(dev_path "$dev")" 2>/dev/null ;;
+      vfat) fsck.fat $mode "$(dev_path "$dev")" >/dev/null 2>&1 ;;
+      exfat) fsck.exfat $mode "$(dev_path "$dev")" >/dev/null 2>&1 ;;
+      *) return 4 ;; # ntfs, iso9660, udf, etc. : pas de fsck disponible
+    esac
+}
+# Volumes à vérifier/réparer : le périphérique lui-même s'il a un fs, sinon ses partitions.
+target_volumes() {
+    local dev=$1 fs
+    fs=$(fs_of "$dev")
+    if [ -n "$fs" ] && [ "$fs" != "crypto_LUKS" ]; then echo "$dev"; return 0; fi
+    if [ "$fs" = "crypto_LUKS" ]; then echo "$dev"; return 0; fi
+    parts_of "$(parent_disk "$dev")"
+}
+
+mkfs_one() { # $1 = dev, $2 = format, $3 = étiquette
+    local dev=$1 fmt=$2 label=$3 part
+    part=$(dev_path "$dev")
+    case "$fmt" in
+      ext4) label=$(printf '%s' "$label" | cut -c1-16); mke2fs -q -t ext4 -L "$label" "$part" || return 1 ;;
+      exfat) label=$(printf '%s' "$label" | cut -c1-11); mkfs.exfat -n "$label" "$part" || return 1 ;;
+      fat32) label=$(printf '%s' "$label" | cut -c1-11); mkfs.vfat -F 32 -n "$label" "$part" || return 1 ;;
+      ntfs) mkfs.ntfs -f -L "$label" "$part" || return 1 ;;
+      *) return 1 ;;
+    esac
+    return 0
+}
+# Lit la phrase sur stdin (1ʳᵉ ligne) ; PIM éventuel sur la 2ᵉ ligne (VeraCrypt).
+read_secret() {
+    IFS= read -r SECRET || :
+    IFS= read -r SECRET_PIM || :
+    [ -n "$SECRET" ] || die 1 "Phrase de passe vide (attendue sur stdin)."
+}
+crypt_open() { # $1 = source (dev ou fichier), $2 = nom, $3 = type (luks2|tcrypt), $4 = --veracrypt éventuel
+    local src=$1 name=$2 type=$3 extra=${4:-}
+    local pim
+    pim=""
+    # Le PIM n'existe que pour VeraCrypt (tcrypt), jamais pour LUKS2.
+    if [ "$type" = tcrypt ] && [ -n "$SECRET_PIM" ]; then
+        case "$SECRET_PIM" in ''|*[!0-9]*) ;; *) pim="--pim=$SECRET_PIM" ;; esac
+    fi
+    printf '%s' "$SECRET" | cryptsetup open --type "$type" $extra $pim --key-file=- "$src" "$name" 2>/dev/null
+}
+mapper_of() { # nom de mapping pour un périphérique chiffré
+    case "$1" in *-*) echo "$1" ;; *) echo "ruxen-$1" ;; esac
+}
+
+# ---- commandes ----------------------------------------------------------------
+cmd=${1:-list}
+case "$cmd" in
+list)
+    for entry in /sys/class/block/*; do
+        dev=${entry##*/}
+        case "$dev" in ram*|zram*) continue ;; esac
+        parent=$(parent_disk "$dev")
+        case "$dev" in loop*) continue ;; esac
+        bytes=$(( $(cat "$entry/size" 2>/dev/null || echo 0) * 512 ))
+        model=$(model_of "$dev")
+        amov=$(amovible_of "$dev")
+        if [ -f "$entry/partition" ]; then
+            type=volume; parent=$(parent_disk "$dev")
+        else
+            type=disque; parent=""
+            # Un disque partitionné est listé avec ses volumes, pas en double.
+            has_parts=0
+            for p in "$entry"/*/partition; do [ -f "$p" ] && has_parts=1 && break; done
+            [ "$has_parts" = 1 ] && continue
+        fi
+        fs=$(fs_of "$dev"); enc=$(enc_of "$dev"); [ -n "$enc" ] && fs=""
+        label=$(label_of "$dev")
+        mounted=$(mounted_at "$dev"); [ -n "$mounted" ] || mounted=""
+        [ -n "$enc" ] && chiffré=$enc || chiffré=0
+        printf '%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s\n' "$dev" "$TAB" "$bytes" "$TAB" "$model" "$TAB" "$type" "$TAB" "$fs" "$TAB" "$label" "$TAB" "$chiffré" "$TAB" "$mounted" "$TAB" "$amov" "$TAB" "$parent"
+    done
+    # Mappings chiffrés ouverts (LUKS / VeraCrypt / coffres).
+    for map in /dev/mapper/*; do
+        [ -e "$map" ] || continue
+        name=${map##*/}
+        case "$name" in ruxen-*|coffre-*|vc-*) ;; *) continue ;; esac
+        dev=$name
+        dm=$(basename "$(readlink -f "$map")")
+        bytes=$(( $(cat "/sys/class/block/$dm/size" 2>/dev/null || echo 0) * 512 ))
+        model=$(model_of "$dev")
+        fs=$(fs_of "$dev"); label=$(label_of "$dev"); mounted=$(mounted_at "$dev"); [ -n "$mounted" ] || mounted=""
+        case "$name" in coffre-*|vc-*) type=coffre ;; *) type=volume ;; esac
+        case "$name" in vc-*) chiffré=veracrypt ;; *) chiffré=luks ;; esac
+        printf '%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s\n' "$name" "$TAB" "$bytes" "$TAB" "$model" "$TAB" "$type" "$TAB" "$fs" "$TAB" "$label" "$TAB" "$chiffré" "$TAB" "$mounted" "$TAB" 0 "$TAB" "$(parent_disk "$name")"
+    done
+    ;;
+info)
+    dev=${2:-}; valid_dev "$dev" || usage
+    blk=$dev
+    case "$dev" in *-*) blk=$(basename "$(readlink -f "$(dev_path "$dev")")") ;; esac
+    bytes=$(( $(cat "/sys/class/block/$blk/size" 2>/dev/null || echo 0) * 512 ))
+    printf 'nom=%s\n' "$dev"
+    printf 'taille=%s\n' "$bytes"
+    printf 'taille_humaine=%s\n' "$(human "$bytes")"
+    printf 'modèle=%s\n' "$(model_of "$dev")"
+    if [ -f "/sys/class/block/$blk/partition" ]; then printf 'type=volume\n'; else printf 'type=disque\n'; fi
+    printf 'parent=%s\n' "$(parent_disk "$dev")"
+    printf 'système_de_fichiers=%s\n' "$(fs_of "$dev")"
+    printf 'étiquette=%s\n' "$(label_of "$dev")"
+    printf 'chiffré=%s\n' "$(enc_of "$dev")"
+    printf 'monté=%s\n' "$(mounted_at "$dev")"
+    printf 'amovible=%s\n' "$(amovible_of "$dev")"
+    printf 'partitions=%s\n' "$(parts_of "$(parent_disk "$dev")" | tr "$NL" ' ')"
+    mounted=$(mounted_at "$dev")
+    if [ -n "$mounted" ]; then
+        df -B1 "$mounted" 2>/dev/null | awk 'NR==2 {print "utilisé="$3; print "libre="$4}'
+    fi
+    ;;
+check)
+    dev=${2:-}; valid_dev "$dev" || usage
+    refuse_system "$dev"
+    result=propre; total=0; done_=0
+    for vol in $(target_volumes "$dev"); do
+        total=$((total+1)); progress $(( done_ * 100 / (total + 1) ))
+        enc=$(enc_of "$vol")
+        if [ -n "$enc" ]; then
+            printf 'volume=%s%sétat=chiffré (%s)\n' "$vol" "$TAB" "$enc"
+            done_=$((done_+1)); continue
+        fi
+        fsck_run "$vol" -n
+        rc=$?
+        case $rc in
+          0) printf 'volume=%s%sétat=propre\n' "$vol" "$TAB" ;;
+          1|2) printf 'volume=%s%sétat=erreurs\n' "$vol" "$TAB"; result=erreurs ;;
+          4) printf 'volume=%s%sétat=non-vérifiable\n' "$vol" "$TAB" ;;
+          *) printf 'volume=%s%sétat=erreur\n' "$vol" "$TAB"; result=erreurs ;;
+        esac
+        done_=$((done_+1))
+    done
+    progress 100
+    printf 'résultat=%s\n' "$result"
+    [ "$result" = propre ] && exit 0 || exit 1
+    ;;
+repair)
+    dev=${2:-}; valid_dev "$dev" || usage
+    refuse_system "$dev"
+    mounted=$(mounted_at "$dev")
+    [ -z "$mounted" ] || die 2 "Le disque est utilisé (monté sur $mounted) : démontez-le d'abord."
+    umount_tree "$dev"
+    result=propre; total=0; done_=0
+    for vol in $(target_volumes "$dev"); do
+        total=$((total+1)); progress $(( done_ * 100 / (total + 1) ))
+        enc=$(enc_of "$vol")
+        [ -n "$enc" ] && { printf 'volume=%s%sétat=chiffré (%s), non réparé\n' "$vol" "$TAB" "$enc"; done_=$((done_+1)); continue; }
+        mode=-y; fs=$(fs_of "$vol"); [ "$fs" = vfat ] && mode=-a
+        fsck_run "$vol" "$mode"
+        rc=$?
+        case $rc in
+          0|1) printf 'volume=%s%sétat=réparé\n' "$vol" "$TAB" ;;
+          4) printf 'volume=%s%sétat=non-réparable\n' "$vol" "$TAB"; result=erreurs ;;
+          *) printf 'volume=%s%sétat=erreur\n' "$vol" "$TAB"; result=erreurs ;;
+        esac
+        done_=$((done_+1))
+    done
+    progress 100
+    printf 'résultat=%s\n' "$result"
+    [ "$result" = propre ] && exit 0 || exit 3
+    ;;
+erase)
+    # erase <périph> <format> <étiquette> --yes-erase <périph>
+    dev=${2:-}; fmt=${3:-}; label=${4:-}; flag=${5:-}; dev2=${6:-}
+    valid_dev "$dev" || usage
+    case "$fmt" in ext4|exfat|fat32|ntfs) ;; *) usage ;; esac
+    [ -n "$label" ] || usage
+    [ "$flag" = "--yes-erase" ] && [ "$dev2" = "$dev" ] || die 1 "Confirmation requise : « --yes-erase $dev »."
+    refuse_system "$dev"
+    umount_tree "$dev"
+    progress 10
+    wipefs -a "$(dev_path "$dev")" >/dev/null 2>&1 || :
+    for p in $(parts_of "$dev"); do wipefs -a "$(dev_path "$p")" >/dev/null 2>&1 || :; done
+    progress 30
+    sgdisk --zap-all "$(dev_path "$dev")" >/dev/null 2>&1 || die 3 "Impossible d'effacer les signatures sur $dev."
+    sgdisk -o -n 1:0:0 -t 1:8300 -c 1:"$label" "$(dev_path "$dev")" >/dev/null 2>&1 || die 3 "Impossible de créer la table GPT sur $dev."
+    blockdev --rereadpt "$(dev_path "$dev")" >/dev/null 2>&1 || partprobe "$(dev_path "$dev")" >/dev/null 2>&1 || :
+    progress 60
+    part="${dev}1"
+    i=0
+    while [ ! -b "/dev/$part" ] && [ "$i" -lt 10 ]; do sleep 0.5 2>/dev/null || sleep 1; i=$((i+1)); done
+    mkfs_one "$part" "$fmt" "$label" || die 3 "Formatage $fmt impossible sur $part."
+    progress 100
+    printf 'effacé=1\npartition=%s\nformat=%s\nétiquette=%s\n' "$part" "$fmt" "$label"
+    ;;
+format-partition)
+    # format-partition <partition> <format> <étiquette>
+    dev=${2:-}; fmt=${3:-}; label=${4:-}
+    valid_dev "$dev" || usage
+    case "$fmt" in ext4|exfat|fat32|ntfs) ;; *) usage ;; esac
+    [ -n "$label" ] || usage
+    refuse_system "$dev"
+    do_umount "$dev" >/dev/null 2>&1 || :
+    progress 20
+    wipefs -a "$(dev_path "$dev")" >/dev/null 2>&1 || :
+    progress 50
+    mkfs_one "$dev" "$fmt" "$label" || die 3 "Formatage $fmt impossible sur $dev."
+    progress 100
+    printf 'formaté=1\npériphérique=%s\nformat=%s\nétiquette=%s\n' "$dev" "$fmt" "$label"
+    ;;
+rename)
+    dev=${2:-}; label=${3:-}
+    valid_dev "$dev" || usage
+    [ -n "$label" ] || usage
+    refuse_system "$dev"
+    fs=$(fs_of "$dev"); part=$(dev_path "$dev")
+    case "$fs" in
+      ext2|ext3|ext4) tune2fs -L "$(printf '%s' "$label" | cut -c1-16)" "$part" >/dev/null 2>&1 || die 3 "Renommage impossible." ;;
+      vfat) fatlabel "$part" "$(printf '%s' "$label" | cut -c1-11)" || die 3 "Renommage impossible." ;;
+      exfat) exfatlabel "$part" "$(printf '%s' "$label" | cut -c1-11)" || die 3 "Renommage impossible." ;;
+      ntfs|ntfs3) ntfslabel "$part" "$label" || die 3 "Renommage impossible." ;;
+      *) die 2 "Système de fichiers non renommable : ${fs:-inconnu}" ;;
+    esac
+    printf 'étiquette=%s\n' "$label"
+    ;;
+eject)
+    dev=${2:-}; valid_dev "$dev" || usage
+    refuse_system "$dev"
+    umount_tree "$dev"
+    sync
+    progress 50
+    if [ "$(amovible_of "$dev")" = 1 ]; then
+        echo 1 > "/sys/class/block/$dev/device/delete" 2>/dev/null || eject "$(dev_path "$dev")" 2>/dev/null || die 3 "Éjection impossible (périphérique non amovible ?)."
+    else
+        eject "$(dev_path "$dev")" 2>/dev/null || die 3 "Éjection impossible."
+    fi
+    progress 100
+    printf 'éjecté=1\n'
+    ;;
+mount)
+    do_mount "${2:-}"
+    ;;
+unmount)
+    do_umount "${2:-}"
+    ;;
+encrypt)
+    # encrypt <périph> [ext4|exfat] --yes-erase <périph>  (phrase sur stdin)
+    dev=${2:-}; fmt=${3:-ext4}; flag=${4:-}; dev2=${5:-}
+    if [ "${3:-}" = "--yes-erase" ]; then fmt=ext4; flag=$3; dev2=$4; fi
+    valid_dev "$dev" || usage
+    case "$fmt" in ext4|exfat) ;; *) usage ;; esac
+    [ "$flag" = "--yes-erase" ] && [ "$dev2" = "$dev" ] || die 1 "Confirmation requise : « --yes-erase $dev »."
+    refuse_system "$dev"
+    umount_tree "$dev"
+    progress 10
+    wipefs -a "$(dev_path "$dev")" >/dev/null 2>&1 || :
+    read_secret
+    printf '%s' "$SECRET" | cryptsetup luksFormat --type luks2 --batch-mode --key-file=- "$(dev_path "$dev")" 2>/dev/null || die 3 "Chiffrement impossible sur $dev (phrase refusée ?)."
+    progress 50
+    name=$(mapper_of "$dev")
+    crypt_open "$(dev_path "$dev")" "$name" luks2 || die 3 "Ouverture du volume chiffré impossible."
+    progress 70
+    mkfs_one "$name" "$fmt" "Disque chiffré" || { cryptsetup close "$name" 2>/dev/null; die 3 "Formatage interne impossible."; }
+    progress 90
+    cryptsetup close "$name" 2>/dev/null || :
+    progress 100
+    printf 'chiffré=1\npériphérique=%s\nformat_interne=%s\nnom=%s\n' "$dev" "$fmt" "$name"
+    ;;
+unlock)
+    # unlock <périph>  (phrase sur stdin) : ouvre le LUKS et monte le volume
+    dev=${2:-}
+    valid_dev "$dev" || usage
+    name=$(mapper_of "$dev")
+    if [ -b "/dev/mapper/$name" ]; then
+        do_mount "$name"; exit 0
+    fi
+    enc=$(enc_of "$dev")
+    [ "$enc" = luks ] || [ "$enc" = veracrypt ] || die 2 "$dev n'est pas un volume chiffré reconnu (luks/veracrypt)."
+    [ "$enc" = luks ] || die 2 "Volume VeraCrypt : utilisez « veracrypt-open $dev »."
+    read_secret
+    crypt_open "$(dev_path "$dev")" "$name" luks2 || die 3 "Phrase incorrecte ou ouverture impossible."
+    progress 80
+    do_mount "$name"
+    printf 'déverrouillé=1\nnom=%s\n' "$name"
+    ;;
+lock)
+    # lock <périph|nom-mapping>
+    dev=${2:-}
+    valid_dev "$dev" || usage
+    name=$(mapper_of "$dev")
+    do_umount "$name" >/dev/null 2>&1 || :
+    cryptsetup close "$name" 2>/dev/null || die 3 "Verrouillage impossible ($name)."
+    printf 'verrouillé=1\nnom=%s\n' "$name"
+    ;;
+smart)
+    dev=${2:-}; valid_dev "$dev" || usage
+    if command -v smartctl >/dev/null 2>&1; then
+        printf 'disponible=1\n'
+        printf 'disque=%s\n' "$dev"
+        printf 'modèle=%s\n' "$(smartctl -i "$(dev_path "$dev")" 2>/dev/null | awk -F: '/Model Number|Device Model|Model Family/ {sub(/^[^:]*:[ ]*/,""); print; exit}')"
+        printf 'santé=%s\n' "$(smartctl -H "$(dev_path "$dev")" 2>/dev/null | awk '/SMART overall-health/ {print $NF; exit}')"
+        printf 'température_c=%s\n' "$(smartctl -A "$(dev_path "$dev")" 2>/dev/null | awk '$1==194 {print $10; exit}')"
+        printf 'heures=%s\n' "$(smartctl -A "$(dev_path "$dev")" 2>/dev/null | awk '$1==9 {print $10; exit}')"
+    else
+        printf 'disponible=0\nmessage=smartctl absent du système\n'
+    fi
+    ;;
+image-create)
+    # image-create <périph> <fichier> : sauvegarde brute (lecture seule)
+    dev=${2:-}; fichier=${3:-}
+    valid_dev "$dev" || usage
+    valid_path "$fichier" || die 2 "Chemin refusé : seuls le dossier de $user et /media sont autorisés."
+    [ -e "$fichier" ] && die 2 "Le fichier existe déjà : $fichier"
+    src=$(dev_path "$dev")
+    total=$(( $(cat "/sys/class/block/$dev/size" 2>/dev/null || echo 0) * 512 ))
+    [ "$total" -gt 0 ] || total=1
+    dd if="$src" of="$fichier" bs=4M 2>/dev/null &
+    ddpid=$!
+    while kill -0 "$ddpid" 2>/dev/null; do
+        size=$(stat -c %s "$fichier" 2>/dev/null || echo 0)
+        progress $(( size * 100 / total ))
+        sleep 1
+    done
+    wait "$ddpid" || die 3 "Lecture de $src interrompue."
+    progress 100
+    printf 'image=%s\ntaille=%s\n' "$fichier" "$(stat -c %s "$fichier" 2>/dev/null || echo 0)"
+    ;;
+benchmark)
+    # benchmark [périph] : lecture 256 Mio sur le périphérique ou le point de montage
+    dev=${2:-}
+    if [ -n "$dev" ]; then
+        valid_dev "$dev" || usage
+        src=$(dev_path "$dev")
+        start=$(date +%s)
+        dd if="$src" of=/dev/null bs=1M count=256 2>/dev/null || die 3 "Lecture impossible sur $dev."
+        end=$(date +%s)
+        dur=$(( end - start )); [ "$dur" -lt 1 ] && dur=1
+        printf 'lecture_mo_s=%s\n' "$(( 256 / dur ))"
+        printf 'périphérique=%s\n' "$dev"
+    else
+        point=$(findmnt -rn -o TARGET /data 2>/dev/null || echo /tmp)
+        tmpf="$point/.ruxen-bench-$$"
+        start=$(date +%s)
+        dd if=/dev/zero of="$tmpf" bs=1M count=256 2>/dev/null || { rm -f "$tmpf"; die 3 "Écriture impossible."; }
+        end=$(date +%s); dur=$(( end - start )); [ "$dur" -lt 1 ] && dur=1
+        printf 'écriture_mo_s=%s\n' "$(( 256 / dur ))"
+        sync; rm -f "$tmpf"
+        printf 'point=%s\n' "$point"
+    fi
+    ;;
+vault-create)
+    # vault-create <fichier> <taille-Mo> <ext4|exfat>  (phrase sur stdin)
+    fichier=${2:-}; taille=${3:-}; fmt=${4:-}
+    valid_path "$fichier" || die 2 "Chemin refusé : seuls le dossier de $user et /media sont autorisés."
+    case "$taille" in ''|*[!0-9]*) usage ;; esac
+    [ "$taille" -ge 16 ] || die 1 "Taille minimale d'un coffre : 16 Mo."
+    case "$fmt" in ext4|exfat) ;; *) usage ;; esac
+    [ -e "$fichier" ] && die 2 "Le fichier existe déjà : $fichier"
+    progress 10
+    truncate -s "${taille}M" "$fichier" || die 3 "Création du fichier impossible."
+    read_secret
+    printf '%s' "$SECRET" | cryptsetup luksFormat --type luks2 --batch-mode --key-file=- "$fichier" 2>/dev/null || { rm -f "$fichier"; die 3 "Chiffrement du coffre impossible."; }
+    progress 60
+    base=$(basename "$fichier"); safe=$(safe_name "$base"); name="coffre-$safe"
+    crypt_open "$fichier" "$name" luks2 || { rm -f "$fichier"; die 3 "Ouverture du coffre impossible."; }
+    mkfs_one "$name" "$fmt" "Coffre" || { cryptsetup close "$name" 2>/dev/null; rm -f "$fichier"; die 3 "Formatage interne impossible."; }
+    cryptsetup close "$name" 2>/dev/null || :
+    progress 100
+    printf 'coffre=%s\ntaille_mo=%s\nformat=%s\nnom=%s\n' "$fichier" "$taille" "$fmt" "$name"
+    ;;
+vault-open)
+    # vault-open <fichier>  (phrase sur stdin) : monte dans /media/<user>/Coffre-<nom>
+    fichier=${2:-}
+    valid_path "$fichier" || die 2 "Chemin refusé : seuls le dossier de $user et /media sont autorisés."
+    [ -f "$fichier" ] || die 2 "Coffre introuvable : $fichier"
+    base=$(basename "$fichier"); safe=$(safe_name "$base"); name="coffre-$safe"
+    if [ -b "/dev/mapper/$name" ]; then
+        # déjà ouvert : remonte au besoin
+        point="/media/$user/Coffre-$safe"
+        old=$(mounted_at "$name")
+        if [ -z "$old" ]; then
+            mkdir -p "$point"
+            fs=$(fs_of "$name")
+            mount -t "${fs:-ext4}" -o "nosuid,nodev,uid=$uid,gid=$uid,umask=022" "/dev/mapper/$name" "$point" 2>/dev/null || :
+            old=$(mounted_at "$name")
+        fi
+        printf 'ouvert=1\nnom=%s\nmonté=%s\n' "$name" "$old"
+        exit 0
+    fi
+    read_secret
+    crypt_open "$fichier" "$name" luks2 || die 3 "Phrase incorrecte ou coffre illisible."
+    progress 80
+    point="/media/$user/Coffre-$safe"
+    mkdir -p "/media/$user" "$point"; chmod 755 "/media/$user"
+    fs=$(fs_of "$name"); [ -n "$fs" ] || fs=ext4
+    mount -t "$fs" -o "nosuid,nodev,uid=$uid,gid=$uid,umask=022" "/dev/mapper/$name" "$point" || die 3 "Montage du coffre impossible."
+    progress 100
+    printf 'ouvert=1\nnom=%s\nmonté=%s\ncoffre=%s\n' "$name" "$point" "$fichier"
+    ;;
+vault-close)
+    fichier=${2:-}
+    valid_path "$fichier" || die 2 "Chemin refusé."
+    base=$(basename "$fichier"); safe=$(safe_name "$base"); name="coffre-$safe"
+    do_umount "$name" >/dev/null 2>&1 || :
+    cryptsetup close "$name" 2>/dev/null || die 3 "Fermeture impossible ($name)."
+    printf 'fermé=1\nnom=%s\n' "$name"
+    ;;
+vault-list)
+    for map in /dev/mapper/coffre-* /dev/mapper/ruxen-* /dev/mapper/vc-*; do
+        [ -e "$map" ] || continue
+        name=${map##*/}
+        mounted=$(mounted_at "$name"); [ -n "$mounted" ] || mounted=""
+        backing=""
+        slave=$(ls "/sys/class/block/${name}/slaves" 2>/dev/null | head -n 1)
+        if [ -n "$slave" ] && [ -f "/sys/class/block/$slave/loop/backing_file" ]; then
+            backing=$(cat "/sys/class/block/$slave/loop/backing_file" 2>/dev/null)
+        elif [ -n "$slave" ]; then
+            backing="/dev/$slave"
+        fi
+        bytes=$(( $(cat "/sys/class/block/$name/size" 2>/dev/null || echo 0) * 512 ))
+        printf 'coffre=%s%s%s%s%s%s%s%s\n' "$backing" "$TAB" "$name" "$TAB" "$(fs_of "$name")" "$TAB" "$(label_of "$name")" "$TAB" "$bytes" "$TAB" "$mounted"
+    done
+    ;;
+veracrypt-open)
+    # veracrypt-open <fichier-ou-périph>  (phrase sur stdin, PIM optionnel en 2ᵉ ligne)
+    src=${2:-}
+    case "$src" in
+      /dev/*|/*) valid_path "$src" || [ -b "$src" ] || die 2 "Chemin ou périphérique refusé." ;;
+      *) valid_dev "$src" || usage ; src=$(dev_path "$src") ;;
+    esac
+    [ -e "$src" ] || die 2 "Volume introuvable : $src"
+    base=$(basename "$src"); safe=$(safe_name "$base"); name="vc-$safe"
+    read_secret
+    crypt_open "$src" "$name" tcrypt --veracrypt || die 3 "Ouverture VeraCrypt impossible (phrase ou PIM incorrect ?)."
+    progress 80
+    do_mount "$name"
+    printf 'ouvert=1\ntype=veracrypt\nnom=%s\nsource=%s\n' "$name" "$src"
+    ;;
+*)
+    usage
+    ;;
+esac

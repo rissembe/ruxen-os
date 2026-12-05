@@ -1,0 +1,36 @@
+<title>Ruxen R variantes</title>
+<style>
+:root { --bg:#0e1620; --fg:#e6eef2; --muted:#8fa3b0; --amber:#f0a93b; --line:#263647; }
+html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+body{padding:24px max(16px,env(safe-area-inset-left,0px))}
+h1{font-size:22px;margin:0 0 4px} p{color:var(--muted);margin:0 0 18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;max-width:980px}
+.c{border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;justify-items:center;gap:10px;background:#101a24}
+.c svg{width:min(100%,190px);height:auto;overflow:visible}
+.c code{font:12px ui-monospace,Menlo,monospace;color:var(--muted);text-align:center;word-break:break-all}
+.b{fill:none;stroke:var(--fg);stroke-width:5;stroke-linejoin:miter;stroke-linecap:square}
+.l{fill:none;stroke:url(#g);stroke-width:5;stroke-linecap:square}
+.guide{fill:none;stroke:#3a4f63;stroke-width:.4;stroke-dasharray:1.2 1.2}
+.row{display:flex;gap:18px;align-items:center}
+.small svg{width:44px} .small{display:flex;gap:14px;align-items:center}
+</style>
+<h1>Le R : trois constructions</h1>
+<p>Tige verticale, boucle courbe (comme un P), jambe diagonale ambre. Les pointillés montrent comment la boucle est construite.</p>
+<svg width="0" height="0" style="position:absolute"><defs><linearGradient id="g" x1="30" y1="37" x2="51" y2="56" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#e6eef2"/><stop offset=".35" stop-color="#eadfc8"/><stop offset="1" stop-color="#f0a93b"/></linearGradient></defs></svg>
+<div class="grid">
+  <div class="c"><b>A · demi-cercle</b>
+    <svg viewBox="0 0 64 64"><circle class="guide" cx="33" cy="22.5" r="14.5"/><path class="b" d="M17 56V8h16a14.5 14.5 0 0 1 0 29H17"/><path class="l" d="M31 37l20 19"/></svg>
+    <code>M17 56V8h16a14.5 14.5 0 0 1 0 29H17</code></div>
+  <div class="c"><b>B · épaule douce</b>
+    <svg viewBox="0 0 64 64"><path class="b" d="M17 56V8h15c9.5 0 15 5.3 15 14.5S41.5 37 32 37H17"/><path class="l" d="M32 37l19 19"/></svg>
+    <code>M17 56V8h15c9.5 0 15 5.3 15 14.5S41.5 37 32 37H17</code></div>
+  <div class="c"><b>C · jambe en élan</b>
+    <svg viewBox="0 0 64 64"><path class="b" d="M17 56V8h15c9.5 0 15 5.3 15 14.5S41.5 37 32 37H17"/><path class="l" d="M32 37c5.5 1.5 12 8.5 19 19"/></svg>
+    <code>jambe : M32 37c5.5 1.5 12 8.5 19 19</code></div>
+</div>
+<p style="margin-top:22px">À petite taille :</p>
+<div class="small">
+  <svg viewBox="0 0 64 64"><path class="b" d="M17 56V8h16a14.5 14.5 0 0 1 0 29H17"/><path class="l" d="M31 37l20 19"/></svg>
+  <svg viewBox="0 0 64 64"><path class="b" d="M17 56V8h15c9.5 0 15 5.3 15 14.5S41.5 37 32 37H17"/><path class="l" d="M32 37l19 19"/></svg>
+  <svg viewBox="0 0 64 64"><path class="b" d="M17 56V8h15c9.5 0 15 5.3 15 14.5S41.5 37 32 37H17"/><path class="l" d="M32 37c5.5 1.5 12 8.5 19 19"/></svg>
+</div>

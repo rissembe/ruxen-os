@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Documents
+Comment=Lire les PDF et les documents bureautiques
+Exec=ruxen-documents %f
+Icon=ruxen-documents
+Categories=Office;Viewer;
+Terminal=false
+StartupNotify=true
+MimeType=application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.oasis.opendocument.text;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.oasis.opendocument.spreadsheet;text/plain;text/markdown;text/x-markdown;application/rtf;text/rtf;

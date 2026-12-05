@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Ruxen Temps
+Comment=Retrouvez et restaurez les versions de vos fichiers
+Exec=/usr/bin/ruxen-backup
+Icon=ruxen-backup
+Terminal=false
+Categories=System;Utility;
+StartupNotify=true
+Keywords=sauvegarde;fichiers;versions;restaurer;

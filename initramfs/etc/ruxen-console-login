@@ -1,0 +1,7 @@
+#!/bin/sh
+# Installed accounts use the same PAM/libcrypt stack as passwd and the desktop.
+# The minimal live/initramfs keeps BusyBox until the complete stack is installed.
+if [ -f /etc/pam.d/common-auth ] && [ -x /bin/login ]; then
+    exec /bin/login "$@"
+fi
+exec /bin/busybox login "$@"

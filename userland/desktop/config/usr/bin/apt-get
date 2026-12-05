@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/ruxen-compat apt-get "$@"

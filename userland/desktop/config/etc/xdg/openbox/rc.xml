@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Ruxen OS — gestionnaire de fenêtres (Openbox).
+     Les applications Ruxen (GTK) dessinent leur propre barre de titre ;
+     ce fichier règle les applications externes (LibreOffice, VLC, Firefox…).
+     Dispositions : glisser une fenêtre contre un bord (ruxen-snap), Super+flèches,
+     Super+pavé numérique 7/9/1/3 (quarts),
+     ou clic droit / clic milieu sur le bouton Agrandir. -->
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+ <resistance><strength>10</strength><screen_edge_strength>20</screen_edge_strength></resistance>
+ <focus><focusNew>yes</focusNew><followMouse>no</followMouse></focus>
+ <placement><policy>Smart</policy><center>yes</center><monitor>Mouse</monitor></placement>
+ <theme><name>Ruxen</name><titleLayout>NLIMC</titleLayout><keepBorder>yes</keepBorder><animateIconify>yes</animateIconify>
+  <font place="ActiveWindow"><name>Inter</name><size>10</size><weight>Bold</weight></font>
+  <font place="InactiveWindow"><name>Inter</name><size>10</size><weight>Normal</weight></font>
+  <font place="MenuHeader"><name>Inter</name><size>10</size><weight>Bold</weight></font>
+  <font place="MenuItem"><name>Inter</name><size>10</size></font>
+ </theme>
+ <!-- La barre d'état et le dock réservent leur place (struts) : pas de marge fixe. -->
+ <margins><top>0</top><bottom>0</bottom><left>0</left><right>0</right></margins>
+ <desktops><number>1</number></desktops>
+ <menu><file>/etc/xdg/openbox/menu.xml</file><hideDelay>200</hideDelay><middle>no</middle><submenuShowDelay>100</submenuShowDelay><showIcons>yes</showIcons></menu>
+ <keyboard>
+  <keybind key="W-Left"><action name="Execute"><command>/usr/bin/ruxen-snap --left</command></action></keybind>
+  <keybind key="W-Right"><action name="Execute"><command>/usr/bin/ruxen-snap --right</command></action></keybind>
+  <keybind key="W-KP_7"><action name="Execute"><command>/usr/bin/ruxen-snap --top-left</command></action></keybind>
+  <keybind key="W-KP_9"><action name="Execute"><command>/usr/bin/ruxen-snap --top-right</command></action></keybind>
+  <keybind key="W-KP_1"><action name="Execute"><command>/usr/bin/ruxen-snap --bottom-left</command></action></keybind>
+  <keybind key="W-KP_3"><action name="Execute"><command>/usr/bin/ruxen-snap --bottom-right</command></action></keybind>
+  <keybind key="W-S-Left"><action name="Execute"><command>/usr/bin/ruxen-snap --bottom-left</command></action></keybind>
+  <keybind key="W-S-Right"><action name="Execute"><command>/usr/bin/ruxen-snap --bottom-right</command></action></keybind>
+  <keybind key="W-C-Left"><action name="Execute"><command>/usr/bin/ruxen-snap --top-left</command></action></keybind>
+  <keybind key="W-C-Right"><action name="Execute"><command>/usr/bin/ruxen-snap --top-right</command></action></keybind>
+  <keybind key="W-Up"><action name="Execute"><command>/usr/bin/ruxen-snap --max</command></action></keybind>
+  <keybind key="W-Down"><action name="Unmaximize"/><action name="Execute"><command>/usr/bin/ruxen-snap --restore</command></action></keybind>
+  <keybind key="W-h"><action name="Iconify"/></keybind>
+  <keybind key="W-F11"><action name="ToggleFullscreen"/></keybind>
+  <keybind key="W-n"><action name="Execute"><command>/usr/bin/ruxen-desktop --notifications</command></action></keybind>
+  <keybind key="W-l"><action name="Execute"><command>/usr/bin/ruxen-lock</command></action></keybind>
+  <keybind key="C-A-l"><action name="Execute"><command>/usr/bin/ruxen-lock</command></action></keybind>
+  <keybind key="A-Tab"><action name="NextWindow"><finalactions><action name="Focus"/><action name="Raise"/><action name="Unshade"/></finalactions></action></keybind>
+  <keybind key="A-S-Tab"><action name="PreviousWindow"/></keybind>
+  <keybind key="W-Return"><action name="Execute"><command>ruxen-desktop --terminal</command></action></keybind>
+  <keybind key="W-e"><action name="Execute"><command>ruxen-desktop --files</command></action></keybind>
+  <keybind key="W-a"><action name="Execute"><command>/usr/bin/ruxen-run /usr/bin/ruxen-assistant --panel</command></action></keybind>
+  <keybind key="W-space"><action name="Execute"><command>ruxen-desktop --launcher</command></action></keybind>
+  <keybind key="C-S-Escape"><action name="Execute"><command>/usr/bin/ruxen-tasks</command></action></keybind>
+  <keybind key="C-A-Delete"><action name="Execute"><command>/usr/bin/ruxen-tasks</command></action></keybind>
+  <keybind key="W-d"><action name="ToggleShowDesktop"/></keybind>
+  <keybind key="W-i"><action name="Execute"><command>ruxen-desktop --settings</command></action></keybind>
+  <keybind key="Print"><action name="Execute"><command>/usr/bin/ruxen-snap --capture</command></action></keybind>
+  <keybind key="A-Print"><action name="Execute"><command>/usr/bin/ruxen-snap --capture --window</command></action></keybind>
+  <keybind key="A-F4"><action name="Close"/></keybind>
+ </keyboard>
+ <mouse>
+  <dragThreshold>4</dragThreshold><doubleClickTime>400</doubleClickTime><screenEdgeWarpTime>0</screenEdgeWarpTime><screenEdgeWarpMouse>false</screenEdgeWarpMouse>
+  <context name="Frame">
+   <mousebind button="A-Left" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
+   <mousebind button="A-Left" action="Drag"><action name="Move"/></mousebind>
+   <mousebind button="A-Right" action="Drag"><action name="Resize"/></mousebind>
+  </context>
+  <context name="Titlebar">
+   <mousebind button="Left" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
+   <mousebind button="Left" action="Drag"><action name="Move"/></mousebind>
+   <mousebind button="Left" action="DoubleClick"><action name="ToggleMaximize"/></mousebind>
+   <mousebind button="Right" action="Press"><action name="Focus"/><action name="Raise"/><action name="ShowMenu"><menu>ruxen-window</menu></action></mousebind>
+  </context>
+  <context name="Top"><mousebind button="Left" action="Drag"><action name="Resize"><edge>top</edge></action></mousebind></context>
+  <context name="Left"><mousebind button="Left" action="Drag"><action name="Resize"><edge>left</edge></action></mousebind></context>
+  <context name="Right"><mousebind button="Left" action="Drag"><action name="Resize"><edge>right</edge></action></mousebind></context>
+  <context name="Bottom"><mousebind button="Left" action="Drag"><action name="Resize"><edge>bottom</edge></action></mousebind></context>
+  <context name="TRCorner BRCorner TLCorner BLCorner"><mousebind button="Left" action="Press"><action name="Focus"/><action name="Raise"/></mousebind><mousebind button="Left" action="Drag"><action name="Resize"/></mousebind></context>
+  <context name="Client">
+   <mousebind button="Left" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
+   <mousebind button="Middle" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
+   <mousebind button="Right" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
+  </context>
+  <context name="Icon"><mousebind button="Left" action="Press"><action name="Focus"/><action name="Raise"/><action name="ShowMenu"><menu>ruxen-window</menu></action></mousebind></context>
+  <context name="Iconify"><mousebind button="Left" action="Click"><action name="Iconify"/></mousebind></context>
+  <context name="Maximize">
+   <mousebind button="Left" action="Click"><action name="ToggleMaximize"/></mousebind>
+   <mousebind button="Middle" action="Press"><action name="ShowMenu"><menu>ruxen-snap</menu></action></mousebind>
+   <mousebind button="Right" action="Press"><action name="ShowMenu"><menu>ruxen-snap</menu></action></mousebind>
+  </context>
+  <context name="Close"><mousebind button="Left" action="Click"><action name="Close"/></mousebind></context>
+  <context name="Desktop"><mousebind button="Left" action="Press"><action name="Focus"/></mousebind></context>
+  <context name="Root"><mousebind button="Left" action="Press"><action name="Focus"/></mousebind></context>
+ </mouse>
+ <applications>
+  <!-- Le dock et la barre d'état restent visibles au-dessus des fenêtres. -->
+  <application title="Ruxen — dock" type="dock"><layer>above</layer><skip_taskbar>yes</skip_taskbar><focus>no</focus></application>
+  <application title="Ruxen — état du système" type="dock"><layer>above</layer><skip_taskbar>yes</skip_taskbar><focus>no</focus></application>
+ </applications>
+</openbox_config>

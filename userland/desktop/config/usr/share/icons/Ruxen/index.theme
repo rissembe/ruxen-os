@@ -1,0 +1,12 @@
+[Icon Theme]
+Name=Ruxen
+Comment=Curseurs et glyphes de fenêtre Ruxen OS
+Inherits=Adwaita,hicolor
+Directories=scalable/actions
+
+[scalable/actions]
+Context=Actions
+Size=16
+MinSize=8
+MaxSize=512
+Type=Scalable

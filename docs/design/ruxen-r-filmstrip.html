@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruxen — planche contact du R</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px; background: #0e1620; color: #e6eef2; font-family: system-ui, sans-serif; }
+  h1 { margin: 0 0 8px; font-size: 24px; }
+  p { margin: 0 0 24px; color: #8fa3b0; }
+  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; max-width: 980px; }
+  figure { margin: 0; min-height: 180px; padding: 16px; border: 1px solid #263647; border-radius: 10px; background: #0e1620; display: grid; place-items: center; }
+  .rx-splash { --rx-ink: #e6eef2; --rx-amber: #f0a93b; }
+  .rx-splash__mark { display: block; width: 108px; height: 108px; overflow: visible; }
+  .rx-splash__stroke, .rx-splash__amber { fill: none; stroke-width: 5; stroke-linejoin: miter; stroke-linecap: square; }
+  .rx-splash__stroke { stroke: var(--rx-ink); }
+  .rx-splash__brush { fill: var(--rx-ink); }
+  .rx-splash__leg-brush { fill: url(#rx-leg-gradient); }
+  .rx-splash__amber { stroke: url(#rx-leg-gradient); }
+  .rx-splash__pen { fill: var(--rx-ink); opacity: 0; filter: url(#rx-tip-blur); }
+  .rx-splash__birth { fill: var(--rx-amber); opacity: 0; filter: url(#rx-tip-blur); }
+  figcaption { color: #8fa3b0; font: 12px ui-monospace, monospace; }
+  @media (max-width: 700px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 380px) { body { padding: 14px; } figure { min-height: 145px; padding: 8px; } .rx-splash__mark { width: 80px; height: 80px; } }
+</style>
+</head>
+<body>
+<h1>Le R en seize instants</h1>
+<p>Planche contact du geste, de la pose du stylo au logo final.</p>
+<div class="grid" id="grid"></div>
+<script>
+
+    (function () {
+      'use strict';
+      var host = null, frame = 0, finishTimer = 0, callback = null;
+      var DURATION = 6500, DRAW_DELAY = 0, DRAW_END = 4200;
+      // Variante C. Pour essayer A ou B, remplacer uniquement cet objet.
+      // A : body M17 56V8h16a14.5 14.5 0 0 1 0 29H17, leg M31 37l20 19.
+      // B : même corps que C, leg M32 37l19 19.
+      var LOGO = { body: 'M17 56V8h15c9.5 0 15 5.3 15 14.5S41.5 37 32 37H17',
+        leg: 'M32 37c5.5 1.5 12 8.5 19 19', legStart: [32, 37], legEnd: [51, 56] };
+      var motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+      function parts() {
+        return { path: host.querySelector('.rx-splash__stroke'), leg: host.querySelector('.rx-splash__amber'), brush: host.querySelector('.rx-splash__brush'), legBrush: host.querySelector('.rx-splash__leg-brush'), pen: host.querySelector('.rx-splash__pen'), birth: host.querySelector('.rx-splash__birth') };
+      }
+      function clamp(x) { return Math.max(0, Math.min(1, x)); }
+      function ease(x) { x = clamp(x); return x * x * (3 - 2 * x); }
+      function mix(a, b, t) { return a + (b - a) * t; }
+      function fmt(x) { return x.toFixed(3); }
+      function stop() {
+        cancelAnimationFrame(frame); clearTimeout(finishTimer);
+        frame = 0; finishTimer = 0; callback = null;
+        if (host) host.classList.remove('is-playing');
+      }
+      function settled(p) {
+        p.path.setAttribute('d', LOGO.body); p.leg.setAttribute('d', LOGO.leg);
+        p.path.style.strokeDasharray = p.path.getTotalLength();
+        p.leg.style.strokeDasharray = p.leg.getTotalLength();
+        p.path.style.strokeDashoffset = p.leg.style.strokeDashoffset = 0;
+        p.path.style.strokeWidth = p.leg.style.strokeWidth = 5.25;
+        p.path.style.opacity = p.leg.style.opacity = 1;
+        p.brush.setAttribute('d', ''); p.legBrush.setAttribute('d', '');
+        p.pen.style.opacity = p.birth.style.opacity = 0;
+      }
+      function mount(el) {
+        if (!el || !el.classList.contains('rx-splash')) throw new TypeError('RuxenSplash.mount attend un élément .rx-splash');
+        stop(); host = el;
+        var gradient = host.querySelector('#rx-leg-gradient');
+        gradient.setAttribute('x1', LOGO.legStart[0]); gradient.setAttribute('y1', LOGO.legStart[1]);
+        gradient.setAttribute('x2', LOGO.legEnd[0]); gradient.setAttribute('y2', LOGO.legEnd[1]);
+        settled(parts()); host.classList.add('is-complete');
+        return window.RuxenSplash;
+      }
+      // Tige 0–1100, sommet 1100–1450, boucle continue 1450–2750,
+      // base 2750–3150, déplacement 3150–3400, jambe 3400–4000 ms.
+      function progressAt(ms) {
+        if (ms < 1100) return .445 * ease(ms / 1100);
+        if (ms < 1450) return .445 + .14 * ease((ms - 1100) / 350);
+        if (ms < 2750) {
+          var u = clamp((ms - 1450) / 1300);
+          return .585 + .275 * (u + .08 * Math.sin(Math.PI * u));
+        }
+        return .86 + .14 * ease((ms - 2750) / 400);
+      }
+      // Coin haut-gauche arrondi ~3.5 unités au début ; courbe manuscrite
+      // décalée de 0.6 à 1.2 unité, puis retour au corps exact.
+      function mainShape(k) {
+        function v(a,b) { return fmt(mix(a,b,k)); }
+        return 'M17 56 C' + v(18.15,17) + ' 43 ' + v(15.8,17) + ' 20 ' + v(17.2,17) + ' ' + v(11.5,8) +
+          ' C' + v(17.2,17) + ' ' + v(9.4,8) + ' ' + v(18.5,17) + ' 8 ' + v(20.5,17) + ' 8' +
+          ' C' + v(25.2,22) + ' ' + v(7.1,8) + ' ' + v(29,27) + ' ' + v(8.7,8) + ' 32 8' +
+          ' C' + v(42.1,41.5) + ' ' + v(7.7,8) + ' ' + v(47.6,47) + ' ' + v(13.9,13.3) + ' 47 22.5' +
+          ' S' + v(41.1,41.5) + ' ' + v(37.7,37) + ' 32 37' +
+          ' C' + v(27,27) + ' ' + v(38,37) + ' ' + v(22,22) + ' ' + v(36.4,37) + ' 17 37';
+      }
+      function legShape(k) {
+        function v(a,b) { return fmt(mix(a,b,k)); }
+        return 'M32 37 C' + v(37.9,37.5) + ' ' + v(38.1,38.5) + ' ' + v(44.2,44) + ' ' + v(46.4,45.5) + ' 51 56';
+      }
+      // Polygone fermé construit autour de l'axe : la pression varie le long de l'encre déjà posée.
+      function inkShape(path, visibleLength, pressure, startWidth) {
+        if (visibleLength < .35) return '';
+        var left = [], right = [], samples = Math.max(3, Math.ceil(visibleLength / .7));
+        for (var i = 0; i <= samples; i++) {
+          var d = visibleLength * i / samples;
+          var pt = path.getPointAtLength(d);
+          var before = path.getPointAtLength(Math.max(0,d-.18));
+          var after = path.getPointAtLength(Math.min(path.getTotalLength(),d+.18));
+          var dx = after.x-before.x, dy = after.y-before.y, norm = Math.hypot(dx,dy) || 1;
+          var width = pressure(d / path.getTotalLength());
+          width = mix(startWidth, width, ease(d / 2.2));
+          width *= 1 - .63 * ease((d - visibleLength + 2.4) / 2.4);
+          left.push(fmt(pt.x - dy/norm*width/2) + ' ' + fmt(pt.y + dx/norm*width/2));
+          right.push(fmt(pt.x + dy/norm*width/2) + ' ' + fmt(pt.y - dx/norm*width/2));
+        }
+        return 'M' + left.join('L') + 'L' + right.reverse().join('L') + 'Z';
+      }
+      function legProgressAt(ms) {
+        var u = clamp((ms - 3400) / 600);
+        // Élan fort au premier tiers, freinage jusqu'au point final.
+        return 1 - Math.pow(1 - ease(u), 1.65);
+      }
+      function tipAt(ms, path, leg, mainLength, legLength) {
+        if (ms <= 3150) return path.getPointAtLength(mainLength * progressAt(ms));
+        if (ms < 3400) {
+          var travel = ease((ms - 3150) / 250);
+          return { x: mix(17, LOGO.legStart[0], travel), y: 37 - .6 * Math.sin(Math.PI * travel) };
+        }
+        return leg.getPointAtLength(legLength * legProgressAt(ms));
+      }
+      // seek est déterministe et n'emploie ni timer ni état de la frame précédente.
+      function seek(ms) {
+        if (!host) throw new Error('Appelez RuxenSplash.mount(el) avant seek(ms)');
+        ms = Math.max(0, Math.min(DRAW_END, Number(ms) || 0));
+        var p = parts();
+        if (ms >= DRAW_END) { settled(p); return window.RuxenSplash; }
+        var straighten = ease((ms - 3400) / 800);
+        p.path.setAttribute('d', mainShape(straighten));
+        p.leg.setAttribute('d', legShape(straighten));
+        var mainLength = p.path.getTotalLength(), legLength = p.leg.getTotalLength();
+        var mainProgress = clamp(progressAt(ms));
+        var legProgress = legProgressAt(ms);
+        var mainVisible = mainLength * mainProgress, legVisible = legLength * legProgress;
+        p.path.style.strokeDasharray = mainLength; p.path.style.strokeDashoffset = mainLength - mainVisible;
+        p.leg.style.strokeDasharray = legLength; p.leg.style.strokeDashoffset = legLength - legVisible;
+        p.path.style.strokeWidth = p.leg.style.strokeWidth = 5.25;
+        p.path.style.opacity = fmt(clamp((straighten-0.2)/0.5));
+        p.leg.style.opacity = fmt(ease((ms - 3930) / 270));
+        var corner = Math.exp(-Math.pow((ms-1100)/130,2));
+        p.brush.setAttribute('d', inkShape(p.path, mainVisible, function (u) {
+          var stem = 2.5 + 4 * ease(u / .25);
+          return mix(stem, 4.5, ease((u-.28)/.16)) + 1.2*corner;
+        },2.5));
+        p.brush.style.opacity = fmt(1-clamp((straighten-0.7)/0.3));
+        p.legBrush.setAttribute('d', inkShape(p.leg, legVisible, function (u) { return 2.4 + 3.4*ease(u/.3); },1.7));
+        p.legBrush.style.opacity = fmt(1-clamp((ease((ms-3930)/270)-0.6)/0.4));
+        var point = tipAt(ms,p.path,p.leg,mainLength,legLength);
+        var delayed = tipAt(Math.max(0,ms-70),p.path,p.leg,mainLength,legLength);
+        p.pen.setAttribute('cx',fmt(mix(point.x,delayed.x,.58)));
+        p.pen.setAttribute('cy',fmt(mix(point.y,delayed.y,.58)));
+        p.pen.style.fill = ms >= 3400 ? 'var(--rx-amber)' : 'var(--rx-ink)';
+        p.pen.style.opacity = fmt(.7*ease(ms/130)*(1-ease((ms-4000)/240)));
+        // Lueur neutre pendant le déplacement ; ambre uniquement au départ de la jambe.
+        var birth = .38*(ease((ms-3220)/180)-ease((ms-3500)/230));
+        var landing = .55*(ease((ms-3980)/70)-ease((ms-4060)/140));
+        p.birth.style.fill = ms >= 3400 ? 'var(--rx-amber)' : 'var(--rx-ink)';
+        p.birth.style.opacity = fmt(Math.max(0,birth+landing));
+        p.birth.setAttribute('cx',ms < 3980 ? LOGO.legStart[0] : LOGO.legEnd[0]);
+        p.birth.setAttribute('cy',ms < 3980 ? LOGO.legStart[1] : LOGO.legEnd[1]);
+        return window.RuxenSplash;
+      }
+      function play(onDone) {
+        if (!host) throw new Error('Appelez RuxenSplash.mount(el) avant play()');
+        stop(); callback = typeof onDone === 'function' ? onDone : null;
+        if (motion.matches) {
+          settled(parts()); host.classList.add('is-complete');
+          finishTimer = setTimeout(function () { finishTimer = 0; var done = callback; callback = null; if (done) done(); }, 0);
+          return;
+        }
+        host.classList.remove('is-complete'); seek(0);
+        void host.offsetWidth; host.classList.add('is-playing');
+        var started = performance.now();
+        function tick(now) {
+          var ms = now - started - DRAW_DELAY;
+          seek(ms);
+          if (ms < DRAW_END) frame = requestAnimationFrame(tick);
+          else frame = 0;
+        }
+        frame = requestAnimationFrame(tick);
+        finishTimer = setTimeout(function () {
+          finishTimer = 0; settled(parts());
+          host.classList.remove('is-playing'); host.classList.add('is-complete');
+          var done = callback; callback = null; if (done) done();
+        }, DURATION);
+      }
+      window.RuxenSplash = { mount: mount, play: play, stop: stop, seek: seek, geometry: LOGO };
+    })();
+</script>
+<script>
+(function () {
+  var times = [0, 350, 700, 1050, 1400, 1750, 2100, 2450, 2800, 3000, 3150, 3300, 3450, 3650, 3900, 4200];
+  var grid = document.getElementById('grid');
+  times.forEach(function (ms, i) {
+    var figure = document.createElement('figure');
+    figure.innerHTML = '<div class="rx-splash"><svg class="rx-splash__mark" viewBox="0 0 64 64" role="img" aria-label="Ruxen R à ' + (ms / 1000).toFixed(2) + ' seconde"><defs><linearGradient id="rx-leg-gradient" x1="32" y1="37" x2="51" y2="56" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#e6eef2"/><stop offset=".38" stop-color="#e7e4d9"/><stop offset="1" stop-color="#f0a93b"/></linearGradient><filter id="rx-tip-blur" x="-250%" y="-250%" width="600%" height="600%"><feGaussianBlur stdDeviation="4.1"/></filter></defs><path class="rx-splash__brush" d=""/><path class="rx-splash__stroke" d="M17 56V8h15c9.5 0 15 5.3 15 14.5S41.5 37 32 37H17"/><path class="rx-splash__leg-brush" d=""/><path class="rx-splash__amber" d="M32 37c5.5 1.5 12 8.5 19 19"/><circle class="rx-splash__pen" r="6" cx="17" cy="56"/><circle class="rx-splash__birth" r="7" cx="32" cy="37"/></svg></div><figcaption>t = ' + (ms / 1000).toFixed(2) + ' s</figcaption>';
+    grid.appendChild(figure);
+    RuxenSplash.mount(figure.querySelector('.rx-splash'));
+    RuxenSplash.seek(ms);
+  });
+})();
+</script>
+</body>
+</html>

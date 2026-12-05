@@ -1,0 +1,49 @@
+# Ruxen OS : on ne publie que le code source.
+# Tout ce qui se reconstruit (scripts/) reste hors du dépôt.
+
+# Sorties de compilation, images disque, noyau et initramfs construits
+build/
+images/*
+!images/.gitkeep
+*.img
+*.qcow2
+*.iso
+*.rpk
+*.o
+*.a
+*.so
+*.cpio
+*.cpio.gz
+*.tar.zst
+
+# Sources du noyau Linux (téléchargées par scripts/build-kernel.sh)
+kernel/linux-*/
+
+# Dépendances téléchargées
+node_modules/
+__pycache__/
+*.pyc
+
+# Serveur de mises à jour : contenu publié (images, paquets)
+server/www/
+
+# Clés et secrets : JAMAIS dans le dépôt
+*.pem
+*.key
+*.p12
+*.sig
+.env
+.env.*
+build/signing/
+
+# Fichiers du système et des éditeurs
+.DS_Store
+*.swp
+.vscode/
+.idea/
+
+# Journaux
+*.log
+
+# Documents personnels sans rapport avec Ruxen
+slides.pdf

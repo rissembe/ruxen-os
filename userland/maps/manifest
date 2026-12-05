@@ -1,0 +1,15 @@
+format=rxapp-1
+id=org.ruxen.Cartes
+name=Cartes
+version=0.3.0
+exec=bin/ruxen-maps %u
+icon=share/icon.svg
+description=Plans, recherche d'adresses et itinéraires
+categories=Utility;Maps;
+mime=x-scheme-handler/geo;
+permissions=network;location
+tiles=https://tile.openstreetmap.org/{z}/{x}/{y}.png
+search=https://nominatim.openstreetmap.org/search
+routing-car=https://router.project-osrm.org/route/v1/driving
+routing-bike=
+routing-foot=

@@ -1,0 +1,2 @@
+exec=/bin/busybox ntpd -n -p pool.ntp.org
+respawn=yes

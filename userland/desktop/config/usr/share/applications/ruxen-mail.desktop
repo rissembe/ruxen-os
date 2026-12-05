@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Courrier Ruxen
+Exec=/usr/bin/ruxen-mail
+Icon=/usr/share/ruxen/ruxen-mail.svg
+Terminal=false

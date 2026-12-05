@@ -1,0 +1,318 @@
+#!/bin/sh
+# Backend destructif : depuis le live, après confirmation du résumé graphique.
+set -eu
+umask 077
+log=/data/log/install.log
+[ -d /data/log ] && [ -w /data/log ] || log=/run/install.log
+stamp() { date -u '+%Y-%m-%dT%H:%M:%SZ'; }
+logline() { printf '%s %s\n' "$(stamp)" "$*" >> "$log"; }
+progress() { printf "PROGRESS %s\n" "$*"; logline "PROGRESS $*"; }
+step() { printf 'STEP %s\n' "$*"; logline "STEP $*"; }
+fail() { logline "ERREUR $*"; printf 'ERROR %s\n' "$*"; exit 1; }
+run() { logline "CMD $*"; "$@" >> "$log" 2>&1 || fail "commande échouée: $1"; }
+part() { case "$1" in *[0-9]) printf '%sp%s' "$1" "$2";; *) printf '%s%s' "$1" "$2";; esac; }
+valid_id() { case "$1" in ''|*[!a-z0-9_]*|root) return 1;; esac; }
+valid_host() { case "$1" in ''|*[!a-zA-Z0-9-]*|-*|*-) return 1;; esac; }
+plan() {
+    mib=$((sectors / 2048))
+    image=/usr/share/ruxen/system.img
+    image_mib=0
+    if [ -f "$image" ]; then image_bytes=$(wc -c < "$image"); image_mib=$(( (image_bytes+1048575)/1048576 )); fi
+    root_mib=$(( (image_mib*5+1)/2 ))
+    [ "$root_mib" -ge 6144 ] || root_mib=6144
+    data_mib=$((mib - 2*root_mib - 514))
+    [ "$data_mib" -ge 1024 ] || fail 'disque trop petit : prévoyez au moins 14 Gio (20 Gio pour les tests)'
+    printf 'PLAN ESP=512MiB A=%sMiB B=%sMiB data~%sMiB cible=%s\n' "$root_mib" "$root_mib" "$data_mib" "$target"
+}
+cleanup() {
+    [ -z "${follow_pid:-}" ] || kill "$follow_pid" 2>/dev/null || :
+    [ -z "${rootdir:-}" ] || { umount "$rootdir/dev" 2>/dev/null || :; umount "$rootdir/proc" 2>/dev/null || :; }
+    [ -n "${espdir:-}" ] && umount "$espdir" 2>/dev/null || :
+    [ -n "${datadir:-}" ] && umount "$datadir" 2>/dev/null || :
+    [ -n "${rootdir:-}" ] && umount "$rootdir" 2>/dev/null || :
+    [ -n "${srcdir:-}" ] && umount "$srcdir" 2>/dev/null || :
+    [ "${mapper_open:-0}" = 0 ] || cryptsetup close ruxen-install-data 2>/dev/null || :
+    [ -n "${src_espdir:-}" ] && umount "$src_espdir" 2>/dev/null || :
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+if [ "${1:-}" = --dry-run ]; then
+    # Seulement pour inspecter le plan avec un fichier image temporaire ; zéro écriture.
+    target=${2:-}; [ -f "$target" ] || fail 'fichier image de test requis'
+    bytes=$(wc -c < "$target"); sectors=$((bytes / 512)); plan; exit 0
+fi
+[ "${1:-}" = --install ] || fail 'mode invalide'
+[ "$#" -eq 8 ] || [ "$#" -eq 17 ] || [ "$#" -eq 19 ] || fail 'arguments incomplets'
+name=$2; user=$3; host=$4; locale=$5; keyboard=$6; confirmation=$7; expected_sectors=$8
+target=/dev/$name
+[ "$confirmation" = --confirmed ] || fail 'confirmation absente'
+case "$expected_sectors" in ''|*[!0-9]*) fail 'taille du disque sélectionné absente';; esac
+valid_id "$user" || fail 'utilisateur invalide'
+valid_host "$host" || fail 'nom de machine invalide'
+case "$locale" in 0|1|2|3|4|5|6|7) :;; *) fail 'langue invalide';; esac
+if [ "$#" -eq 8 ]; then
+    case "$keyboard" in 0|1|2) :;; *) fail 'clavier historique invalide';; esac
+fi
+# Les six arguments historiques restent inchangés. Les réglages v2 sont
+# explicites et validés avant toute opération sur la cible.
+case "$keyboard" in 0|1|2|3|4|5|6|7|8|9|10|11|12|13) :;; *) fail 'clavier invalide';; esac
+case "$locale" in 0) lang=fr_FR.UTF-8;; 1) lang=en_US.UTF-8;; 2) lang=es_ES.UTF-8;; 3) lang=de_DE.UTF-8;; 4) lang=pt_PT.UTF-8;; 5) lang=it_IT.UTF-8;; 6) lang=nl_NL.UTF-8;; 7) lang=sv_SE.UTF-8;; esac
+# Ancien protocole : 0 AZERTY, 1 QWERTY, 2 QWERTZ.
+case "$keyboard" in 0) keyboard_layout=fr;; 1) keyboard_layout=us;; 2) keyboard_layout=de;; *) keyboard_layout=fr;; esac
+keyboard_variant= timezone=Europe/Paris autologin=0 fullname=$user initials= avatar=0
+encrypt=0
+if [ "$#" -ge 17 ]; then
+    [ "$9" = --settings ] || fail 'réglages inconnus'
+    shift 9
+    lang=$1 keyboard_layout=$2 keyboard_variant=$3 timezone=$4 autologin=$5 fullname=$6 initials=$7 avatar=$8
+    if [ "$#" -eq 10 ]; then [ "$9" = --encrypt ] || fail 'option inconnue'; encrypt=${10}; fi
+fi
+case "$lang" in fr_FR.UTF-8|en_US.UTF-8|es_ES.UTF-8|de_DE.UTF-8|pt_PT.UTF-8|it_IT.UTF-8|nl_NL.UTF-8|ar_SA.UTF-8|sv_SE.UTF-8) :;; *) fail 'locale invalide';; esac
+case "$keyboard_layout:$keyboard_variant" in fr:|fr:oss|fr:bepo|be:|ch:fr|ca:fr|us:|us:intl|gb:|de:|es:|it:|pt:|ara:) :;; *) fail 'disposition invalide';; esac
+case "$timezone" in Europe/Paris|Europe/London|Europe/Brussels|Europe/Zurich|Europe/Berlin|Europe/Madrid|Europe/Rome|Europe/Lisbon|Europe/Amsterdam|America/Montreal|America/New_York|America/Sao_Paulo|Africa/Casablanca|Africa/Algiers|Asia/Riyadh|Asia/Tokyo|Australia/Sydney|Etc/UTC) :;; *) fail 'fuseau invalide';; esac
+case "$autologin" in 0|1) :;; *) fail 'connexion automatique invalide';; esac
+case "$avatar" in 0|1|2|3) :;; *) fail 'couleur invalide';; esac
+# Ni lignes injectées dans passwd/INI ni caractères de contrôle.
+[ -n "$fullname" ] && [ "${#fullname}" -le 63 ] || fail 'nom complet invalide'
+[ "${#initials}" -le 15 ] || fail 'initiales trop longues'
+for value in "$fullname" "$initials"; do
+    case "$value" in *\\*) fail 'échappement de profil interdit';; esac
+    if printf '%s' "$value" | LC_ALL=C grep -Eq '[[:cntrl:]]|:|=|\[|\]'; then fail 'caractère de profil interdit'; fi
+done
+grep -q 'ruxen.live=1' /proc/cmdline || fail 'installation interdite hors du live'
+case "$encrypt" in 0|1) :;; *) fail 'option de chiffrement invalide';; esac
+IFS= read -r password || fail 'mot de passe absent'
+phrase=
+if [ "$encrypt" = 1 ]; then
+    IFS= read -r phrase || fail 'phrase secrète absente'
+    [ "${#phrase}" -ge 12 ] || fail 'phrase secrète : 12 caractères minimum'
+    command -v cryptsetup >/dev/null || fail 'outil de chiffrement absent'
+fi
+if [ "${#password}" -lt 8 ]; then
+    # Mot de passe faible uniquement pour une installation de recette QEMU
+    # déclenchée par le harnais sur sa copie privée du support live.
+    case "$password" in ??????) ;; *) fail 'mot de passe trop court' ;; esac
+    case "$password" in *[!bcdefghijklnoprstuvxy]*) fail 'mot de passe trop court' ;; esac
+    [ "$user" = ruxen ] && [ "$host" = ruxen-hp ] && [ "$encrypt" = 0 ] &&
+      grep -qx QEMU /sys/class/dmi/id/sys_vendor &&
+      grep -Eq '(^| )ruxen.autoinstall=1( |$)' /proc/cmdline &&
+      grep -Eq '(^| )ruxen.test-short-password=1( |$)' /proc/cmdline &&
+      [ -f /run/ruxen-answers ] || fail 'mot de passe trop court'
+fi
+# Le helper relit /proc/self/mountinfo : toute partition montée exclut le disque.
+check=$(/bin/ruxen-disk-check --check "$name") || fail 'disque cible monté, live ou absent'
+sectors=${check##* }
+[ "$sectors" = "$expected_sectors" ] || fail 'disque modifié depuis sa sélection'
+plan
+logline "confirmation disque=$name utilisateur=$user machine=$host"
+progress '2 Vérification du support live'
+step '1 Vérification du support live'
+# La source est une image complète déjà assemblée et signée, pas des paquets
+# à extraire sur la cible. Vérifier avant toute destruction du disque.
+[ -f "$image" ] && [ -f "$image.sig" ] || fail 'image système signée absente du support live'
+/usr/bin/openssl dgst -sha256 -verify /etc/ruxen/keys/build.pem -signature "$image.sig" "$image" >/dev/null 2>&1 || fail 'signature du système invalide'
+command -v findfs >/dev/null || fail 'outil de recherche de partition absent'
+# Retrouver l’ESP du live ext4 ; un live A/B peut fournir son ESP déjà montée.
+root_dev=$(awk '$5=="/" {print $3;exit}' /proc/self/mountinfo)
+root_sys=$(readlink -f "/sys/dev/block/$root_dev")
+live_root=/dev/${root_sys##*/}
+live_base=${live_root%[0-9]*}; live_base=${live_base%p}
+[ "$target" != "$live_base" ] || fail 'support live sélectionné'
+live_esp=$(part "$live_base" 1)
+[ -b "$live_esp" ] || fail 'ESP live introuvable'
+rootdir=/run/ruxen-target-root; datadir=/run/ruxen-target-data; espdir=/run/ruxen-target-esp
+src_espdir=/run/ruxen-live-esp
+run mkdir -p "$rootdir" "$datadir" "$espdir" "$src_espdir"
+run mount -o ro "$live_esp" "$src_espdir"
+case "$(uname -m)" in
+    aarch64) efi_file=BOOTAA64.EFI; console_args=console=ttyAMA0 ;;
+    x86_64) efi_file=BOOTX64.EFI; console_args="console=tty0 console=ttyS0,115200" ;;
+    *) fail "architecture de démarrage inconnue" ;;
+esac
+[ -f "$src_espdir/EFI/BOOT/$efi_file" ] || fail 'chargeur de démarrage absent'
+# Prévol de l’image, du noyau et de tous les éléments de configuration.
+run mount -t squashfs -o loop,ro "$image" "$rootdir"
+for path in init boot/Image boot/initramfs.cpio.gz usr/share/zoneinfo/"$timezone" bin/ruxen-setup etc/services.d/20-console.svc; do
+    [ -f "$rootdir/$path" ] || fail "élément système absent : $path"
+done
+# Prévoir A/B, un jeu temporaire lors d’une mise à jour et les deux chargeurs.
+boot_bytes=$(( $(wc -c < "$rootdir/boot/Image") + $(wc -c < "$rootdir/boot/initramfs.cpio.gz") ))
+efi_bytes=$(wc -c < "$src_espdir/EFI/BOOT/$efi_file")
+[ $((3*boot_bytes + 2*efi_bytes + 8388608)) -le $((512*1048576*9/10)) ] || fail 'les fichiers de démarrage dépassent la capacité prévue'
+run umount "$rootdir"
+progress '5 Préparation du disque'
+step '2 Écriture GPT'
+run sgdisk --zap-all "$target"
+run sgdisk -n 1:2048:+512M -t 1:ef00 -c 1:ESP "$target"
+run sgdisk -n "2:0:+${root_mib}M" -t 2:8300 -c 2:ruxen-A "$target"
+run sgdisk -n "3:0:+${root_mib}M" -t 3:8300 -c 3:ruxen-B "$target"
+run sgdisk -n 4:0:0 -t 4:8300 -c 4:ruxen-data "$target"
+p1=$(part "$target" 1);p2=$(part "$target" 2);p3=$(part "$target" 3);p4=$(part "$target" 4)
+found=0
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    if [ -b "$p1" ] && [ -b "$p2" ] && [ -b "$p3" ] && [ -b "$p4" ]; then found=1;break;fi
+    sleep 1
+done
+[ "$found" -eq 1 ] || fail 'partitions non détectées par le noyau'
+progress '10 Préparation de vos données'
+step '3 Création des systèmes de fichiers'
+run mkfs.vfat -F 32 "$p1"
+data_device=$p4
+if [ "$encrypt" = 1 ]; then
+    # Pas de run() ici : ne jamais journaliser la phrase, même en cas d'erreur.
+    printf '%s' "$phrase" | cryptsetup luksFormat --type luks2 --pbkdf argon2id --batch-mode --key-file - "$p4" >> "$log" 2>&1 || fail 'chiffrement impossible'
+    printf '%s' "$phrase" | cryptsetup open --key-file - "$p4" ruxen-install-data >> "$log" 2>&1 || fail 'ouverture du disque impossible'
+    mapper_open=1; data_device=/dev/mapper/ruxen-install-data
+fi
+phrase=
+run /bin/mke2fs -F -t ext4 -L ruxen-data "$data_device"
+run mount "$data_device" "$datadir"
+run mount "$p1" "$espdir"
+progress '15 Installation du système'
+step '4 Copie de Ruxen OS'
+run dd if="$image" of="$p2" bs=4M conv=fsync
+progress '40 Préparation de la version de secours'
+run dd if="$image" of="$p3" bs=4M conv=fsync
+# Lecture indépendante pour détecter les écritures incomplètes.
+expected_digest=$(sha256sum "$image" | cut -d ' ' -f 1)
+for device in "$p2" "$p3"; do
+    actual_digest=$(head -c "$image_bytes" "$device" | sha256sum | cut -d ' ' -f 1)
+    [ "$actual_digest" = "$expected_digest" ] || fail 'la vérification du système écrit a échoué'
+done
+run mount -t squashfs -o ro "$p2" "$rootdir"
+progress '65 Préparation du démarrage'
+run mkdir -p "$datadir/home/$user" "$datadir/log" "$datadir/system/etc/upper/default" "$datadir/system/etc/upper/ruxen" "$datadir/system/etc/work" "$espdir/EFI/BOOT" "$espdir/EFI/RUXEN" "$espdir/boot/grub" "$espdir/ruxen/A" "$espdir/ruxen/B"
+configdir=$datadir/system/etc/upper
+chmod 755 "$configdir" "$configdir/default" "$configdir/ruxen"
+for destination in "EFI/BOOT/$efi_file" "EFI/RUXEN/$efi_file"; do run cp "$src_espdir/EFI/BOOT/$efi_file" "$espdir/$destination"; done
+# Le GRUB embarqué recherche ruxen-installed.cfg, sans noyau supplémentaire.
+for slot in A B; do
+    run cp "$rootdir/boot/Image" "$espdir/ruxen/$slot/Image"
+    run cp "$rootdir/boot/initramfs.cpio.gz" "$espdir/ruxen/$slot/initramfs.cpio.gz"
+done
+guid=$(sgdisk -i 1 "$target" | awk -F': ' '/Partition unique GUID/ {print tolower($2);exit}')
+case "$guid" in ????????-????-????-????-????????????) :;; *) fail 'PARTUUID introuvable';; esac
+# Le sélecteur ne contient qu'une affectation GRUB contrôlée A/B.
+cat > "$espdir/boot/grub/grub.cfg" <<CFG
+set timeout=3
+set ruxen_slot=A
+if [ -f /ruxen/slot.cfg ]; then source /ruxen/slot.cfg; fi
+set ruxen_trial=
+set ruxen_tries=0
+set ruxen_revert=0
+if [ -f /ruxen/attempts.env ]; then
+    load_env -f /ruxen/attempts.env ruxen_trial ruxen_tries
+fi
+if [ "\$ruxen_slot" = "\$ruxen_trial" ]; then
+    if [ "\$ruxen_tries" = 3 ]; then
+        if [ "\$ruxen_slot" = A ]; then set ruxen_slot=B; else set ruxen_slot=A; fi
+        set ruxen_revert=1
+    else
+        if [ "\$ruxen_tries" = 2 ]; then set ruxen_tries=3;
+        elif [ "\$ruxen_tries" = 1 ]; then set ruxen_tries=2;
+        else set ruxen_tries=1; fi
+        if save_env -f /ruxen/attempts.env ruxen_tries; then
+            set ruxen_saved=1
+        else
+            echo 'Impossible de mémoriser le démarrage. Redémarrage…'
+            sleep 10
+            reboot
+        fi
+    fi
+fi
+menuentry "Ruxen OS — version \$ruxen_slot" {
+    linux /ruxen/\$ruxen_slot/Image $console_args rdinit=/init ruxen.esp=PARTUUID=$guid ruxen.boot=\$ruxen_slot ruxen.attempt=\$ruxen_tries ruxen.rollback=\$ruxen_revert panic=10 vt.global_cursor_default=0 logo.nologo quiet loglevel=3 mac80211_hwsim.radios=0
+    initrd /ruxen/\$ruxen_slot/initramfs.cpio.gz
+}
+# Pendant un essai, proposer aussi le retour explicite au système confirmé.
+if [ "\$ruxen_slot" = "\$ruxen_trial" ]; then
+    if [ "\$ruxen_slot" = A ]; then set ruxen_previous=B; else set ruxen_previous=A; fi
+    menuentry "Ruxen OS — version précédente \$ruxen_previous" {
+        linux /ruxen/\$ruxen_previous/Image $console_args rdinit=/init ruxen.esp=PARTUUID=$guid ruxen.boot=\$ruxen_previous ruxen.attempt=0 ruxen.rollback=1 panic=10 vt.global_cursor_default=0 logo.nologo quiet loglevel=3 mac80211_hwsim.radios=0
+        initrd /ruxen/\$ruxen_previous/initramfs.cpio.gz
+    }
+fi
+CFG
+printf 'active=A\nprevious=B\npending=0\ntries=0\n' > "$espdir/ruxen/state"
+printf 'set ruxen_slot=A\n' > "$espdir/ruxen/slot.cfg"
+header=$(printf '# GRUB Environment Block\nruxen_trial=\nruxen_tries=0\n')
+length=$(printf '%s\n' "$header" | wc -c)
+{ printf '%s\n' "$header"; head -c "$((1024-length))" /dev/zero | tr '\000' '#'; } > "$espdir/ruxen/attempts.env"
+[ "$encrypt" = 0 ] || : > "$espdir/ruxen/encrypted"
+progress '70 Création de votre compte'
+step '5 Compte et configuration'
+hash=$(printf '%s\n' "$password" | /bin/busybox mkpasswd -m sha512 -s) || fail 'hachage du mot de passe impossible'
+password=
+[ -n "$hash" ] || fail 'hachage vide'
+printf 'root:x:0:0:root:/root:/bin/sh\nmessagebus:x:100:100:D-Bus:/run/dbus:/bin/false\n_apt:x:42:65534:APT:/nonexistent:/bin/false\nnobody:x:65534:65534:nobody:/nonexistent:/bin/false\n%s:x:1000:1000:%s:/data/home/%s:/bin/bash\n' "$user" "$fullname" "$user" > "$configdir/passwd"
+printf 'root:x:0:\nmessagebus:x:100:\nshadow:x:42:\ntty:x:5:\naudio:x:29:\nvideo:x:44:\ninput:x:104:\nrender:x:109:\nnetdev:x:108:\nwheel:x:10:\nsudo:x:27:\nnogroup:x:65534:\n%s:x:1000:\n' "$user" > "$configdir/group"
+shadow_day=$(date +%s); shadow_day=$((shadow_day / 86400))
+[ "$shadow_day" -gt 0 ] || shadow_day=1
+printf 'root:!:%s:0:99999:7:::\n%s:%s:%s:0:99999:7:::\n' "$shadow_day" "$user" "$hash" "$shadow_day" > "$configdir/shadow"
+chmod 600 "$configdir/shadow"
+printf '%s\n' "$host" > "$configdir/hostname"
+printf '%s\n' "$user" > "$configdir/ruxen/desktop-user"
+printf '127.0.0.1 localhost\n127.0.1.1 %s\n' "$host" > "$configdir/hosts"
+locale_name=${lang%.UTF-8}
+case "$keyboard_layout" in fr|be) keyboard_name=azerty;; de|ch) keyboard_name=qwertz;; *) keyboard_name=qwerty;; esac
+printf '%s\n' "$locale_name" > "$configdir/ruxen/locale"
+printf '%s\n' "$keyboard_name" > "$configdir/ruxen/keyboard"
+mkdir -p "$configdir/default"
+printf 'XKBMODEL="pc105"\nXKBLAYOUT="%s"\nXKBVARIANT="%s"\nXKBOPTIONS=""\n' "$keyboard_layout" "$keyboard_variant" > "$configdir/default/keyboard"
+printf 'LANG=%s\n' "$lang" > "$configdir/default/locale"
+printf '%s\n' "$timezone" > "$configdir/timezone"
+[ -f "$rootdir/usr/share/zoneinfo/$timezone" ] || fail 'données de fuseau absentes de la cible'
+ln -snf "/usr/share/zoneinfo/$timezone" "$configdir/localtime"
+chmod 644 "$configdir/default/locale" "$configdir/timezone"
+rm -f "$configdir/ruxen/autologin"
+if [ "$autologin" = 1 ]; then
+    printf '%s\n' "$user" > "$configdir/ruxen/autologin"
+    chmod 600 "$configdir/ruxen/autologin"
+fi
+run mkdir -p "$datadir/home/$user/.config/ruxen"
+printf '[Desktop]\nprofile-first=%s\nprofile-last=\nprofile-display=name\nprofile-initials=%s\nprofile-color=%s\n' "$fullname" "$initials" "$avatar" > "$datadir/home/$user/.config/ruxen/desktop.ini"
+# Le setup génère un PNG d'initiales en C, sans X ni convertisseur externe.
+run /bin/ruxen-setup --avatar "$datadir/home/$user/.config/ruxen/avatar.png" "$avatar" "${initials:-$fullname}"
+printf 'Ruxen OS\n' > "$configdir/issue"
+chmod 755 "$configdir/default" "$configdir/ruxen"
+chmod 644 "$configdir/passwd" "$configdir/group" "$configdir/hostname" "$configdir/hosts" "$configdir/issue" "$configdir/default/keyboard" "$configdir/ruxen/desktop-user" "$configdir/ruxen/locale" "$configdir/ruxen/keyboard"
+: # Le service de connexion fait partie du système signé, pas de l’overlay.
+for group in audio video render netdev wheel sudo; do
+    sed -i "/^$group:/s/:$/:$user/" "$configdir/group"
+done
+run chown -R 1000:1000 "$datadir/home/$user"
+# Le backend utilise umask 077 ; le parent doit rester traversable par le compte.
+run chmod 755 "$datadir/home"
+logline 'CMD écrire passwd/group/shadow/hostname/locale/keyboard (aucun secret journalisé)'
+# Le clavier est public mais disponible avant le déverrouillage des données.
+run cp "$configdir/default/keyboard" "$espdir/ruxen/keyboard"
+progress '80 Vérification des applications'
+for executable in usr/bin/ruxen-desktop usr/bin/ruxen-login usr/lib/xorg/Xorg; do
+    [ -x "$rootdir/$executable" ] || fail "application absente : $executable"
+done
+progress '92 Préparation du premier démarrage'
+if [ -d "$rootdir/usr/share/ruxen/installed" ]; then
+    run mkdir -p "$datadir/system/pkg"
+    run cp -a "$rootdir/usr/share/ruxen/installed" "$datadir/system/pkg/"
+fi
+for item in ethernet.conf wpa.conf wifi; do
+    if [ -e "/data/system/network/$item" ]; then
+        run mkdir -p "$datadir/system/network"
+        run cp -a "/data/system/network/$item" "$datadir/system/network/"
+    fi
+done
+run cp "$espdir/boot/grub/grub.cfg" "$espdir/ruxen-installed.cfg"
+run sync
+mkdir -p /sys/firmware/efi/efivars
+mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null || :
+if [ -x /usr/sbin/efibootmgr ]; then
+    /usr/sbin/efibootmgr -c -d "$target" -p 1 -L 'Ruxen OS' -l "\\EFI\\RUXEN\\$efi_file" >> "$log" 2>&1 || logline 'NVRAM indisponible ; repli GRUB sur le système installé'
+fi
+progress '96 Synchronisation et vérification finale'
+step '6 Vérification et synchronisation'
+run cp "$log" "$datadir/log/install.log"
+run sync
+cleanup
+rootdir= datadir= espdir= srcdir= src_espdir= mapper_open=0
+progress '100 Installation terminée'
+step '7 Installation terminée'

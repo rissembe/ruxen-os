@@ -1,0 +1,2 @@
+exec=/etc/save-pstore
+oneshot=yes

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Assistant Ruxen
+Comment=Poser une question, résumer un document ou obtenir de l’aide
+Exec=/usr/bin/ruxen-run /usr/bin/ruxen-assistant
+Icon=ruxen-assistant
+Terminal=false
+Categories=Utility;Office;
+Keywords=ia;assistant;ai;chat;llm;local;
+StartupWMClass=ruxen-assistant

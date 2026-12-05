@@ -1,0 +1,114 @@
+#!/bin/sh
+# The installed system starts a password-protected graphical session.
+grep -q 'ruxen.live=1' /proc/cmdline && exit 0
+[ -x /usr/bin/Xorg ] && [ -x /usr/bin/ruxen-login ] || exit 0
+# Progression réelle du démarrage, lue par ruxen-splash (barre sous le logo).
+boot_step() { echo "$1" > /run/ruxen-boot-progress 2>/dev/null || :; }
+boot_step 12
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export LANG=C.UTF-8
+# Also support installed roots created before shared-memory initialization.
+[ -e /dev/fd ] || ln -s /proc/self/fd /dev/fd
+[ -e /dev/stdin ] || ln -s fd/0 /dev/stdin
+[ -e /dev/stdout ] || ln -s fd/1 /dev/stdout
+[ -e /dev/stderr ] || ln -s fd/2 /dev/stderr
+mkdir -p /dev/shm
+grep -q " /dev/shm " /proc/mounts || mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /dev/shm
+mkdir -p /run/ruxen /run/user /run/udev /run/dbus /var/log /var/tmp
+chmod 1777 /var/tmp
+mkdir -p /run/lock
+[ -e /var/run ] || ln -s /run /var/run
+[ -e /var/lock ] || ln -s /run/lock /var/lock
+chmod 755 /run/ruxen
+# udev après le lancement de DHCP par rcS (au plus 3 s d'attente).
+for n in $(seq 1 30); do ls /run/udhcpc-*.pid >/dev/null 2>&1 && break; [ -f /data/system/network/ethernet.conf ] && break; sleep .1; done
+boot_step 20
+if [ -x /lib/systemd/systemd-udevd ]; then /lib/systemd/systemd-udevd --daemon; fi
+boot_step 30
+udevadm trigger --action=add 2>/dev/null || :
+udevadm settle --timeout=10 2>/dev/null || :
+: > /run/ruxen-udev-ready
+boot_step 55
+mkdir -p /data/system
+# Couche Debian (apt dans le terminal) : appartient au premier compte installé.
+if [ ! -d /data/compat ]; then
+    owner=$(awk -F: '$3 == 1000 {print $1; exit}' /etc/passwd)
+    if [ -n "$owner" ]; then
+        mkdir -m 0700 /data/compat && chown "$owner:" /data/compat 2>/dev/null || :
+    fi
+fi
+if ! grep -Eq '^[0-9a-f]{32}$' /data/system/machine-id 2>/dev/null; then
+    (umask 077; dbus-uuidgen > /data/system/machine-id)
+fi
+cp /data/system/machine-id /etc/machine-id
+chmod 644 /etc/machine-id
+# BlueZ n'utilise pas systemd ici. Garder les associations sur /data.
+if [ -x /usr/libexec/bluetooth/bluetoothd ]; then
+    install -d -m 700 /data/system/bluetooth
+    mkdir -p /var/lib
+    [ -e /var/lib/bluetooth ] || ln -s /data/system/bluetooth /var/lib/bluetooth
+fi
+[ -S /run/dbus/system_bus_socket ] || dbus-daemon --system --fork 2>/dev/null || :
+boot_step 68
+mkdir -p /var/lib/flatpak
+[ -f /var/lib/flatpak/repo/config ] || /usr/bin/flatpak --system list > /run/ruxen-flatpak-init.log 2>&1 || :
+mkdir -p /var/lib/libreoffice
+[ ! -d /usr/share/ruxen/runtime-state/libreoffice ] || cp -a /usr/share/ruxen/runtime-state/libreoffice/. /var/lib/libreoffice/
+boot_step 80
+mkdir -p /var/cache/fontconfig
+[ ! -d /data/system/fontconfig ] || cp -a /data/system/fontconfig/. /var/cache/fontconfig/
+boot_step 92
+rm -f /run/ruxen-login-ready
+export HOME=/run/ruxen/login-home XDG_CACHE_HOME=/run/ruxen/login-cache XDG_RUNTIME_DIR=/run/ruxen/login-runtime
+mkdir -p "$HOME" "$XDG_CACHE_HOME" "$XDG_RUNTIME_DIR"
+chmod 700 "$HOME" "$XDG_CACHE_HOME" "$XDG_RUNTIME_DIR"
+cookie=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+rm -f /run/ruxen/Xauthority
+(umask 077; : > /run/ruxen/Xauthority)
+chmod 600 /run/ruxen/Xauthority
+xauth -f /run/ruxen/Xauthority add :0 . "$cookie"
+unset cookie
+export DISPLAY=:0 XAUTHORITY=/run/ruxen/Xauthority
+if grep -qw ruxen.debug-input=1 /proc/cmdline; then export RUXEN_LOGIN_DEBUG=1; fi
+# Le splash termine sa barre à 100 % puis s'efface avant que Xorg prenne le VT.
+boot_step 100
+for n in $(seq 1 80); do /bin/busybox pidof ruxen-splash >/dev/null 2>&1 || break;sleep .1;done
+# Xorg owns the VT; applications and the desktop run as the authenticated user.
+config=/etc/X11/xorg-ruxen.conf
+[ ! -e /dev/dri/card0 ] || config=/etc/X11/xorg-ruxen-drm.conf
+/usr/lib/xorg/Xorg :0 vt1 -config "$config" -nolisten tcp -auth "$XAUTHORITY" -logfile /var/log/Xorg.0.log -noreset &
+xpid=$!
+trap 'kill "$xpid" 2>/dev/null || :' EXIT
+trap 'kill "$xpid" 2>/dev/null || :; exit 0' HUP INT TERM
+ready=0
+for n in $(seq 1 100); do
+    if xdpyinfo >/dev/null 2>&1; then ready=1;break;fi
+    kill -0 "$xpid" 2>/dev/null || break
+    sleep .1
+done
+if [ "$ready" != 1 ]; then cp /var/log/Xorg.0.log /data/log/Xorg-failed.log 2>/dev/null || :;exit 1;fi
+layout=fr
+case "$(cat /etc/ruxen/keyboard 2>/dev/null)" in qwerty) layout=us;;qwertz) layout=de;;esac
+# Disposition choisie à l'installation (format Debian) : l'écran de connexion
+# doit l'utiliser, sinon le mot de passe serait saisi avec un autre clavier.
+variant=
+if [ -r /etc/default/keyboard ]; then
+    kl=$(sed -n 's/^XKBLAYOUT=//p' /etc/default/keyboard | tr -d '"' | cut -d, -f1)
+    kv=$(sed -n 's/^XKBVARIANT=//p' /etc/default/keyboard | tr -d '"' | cut -d, -f1)
+    [ -n "$kl" ] && layout=$kl && variant=$kv
+fi
+setxkbmap -layout "$layout" -variant "$variant" 2>/dev/null || setxkbmap "$layout" 2>/dev/null || :
+setxkbmap -query > /run/ruxen-display-state 2>&1 || :
+chmod 644 /run/ruxen-display-state
+printf 'RUXEN_GRAPHICAL_LOGIN_READY\n' >> /data/log/desktop.log
+: > /run/ruxen-desktop-errors
+chmod 644 /run/ruxen-desktop-errors
+/usr/bin/ruxen-login >> /run/ruxen-desktop-errors 2>&1
+
+status=$?
+kill "$xpid" 2>/dev/null || :
+wait "$xpid" 2>/dev/null || :
+trap - EXIT HUP INT TERM
+[ "$status" = 0 ] || exit "$status"
+sleep 1
+exec /etc/start-desktop

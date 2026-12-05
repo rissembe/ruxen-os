@@ -1,0 +1,78 @@
+#!/bin/sh
+# Fixed removable-volume operations. Never format or modify a partition table.
+set -eu
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+umask 022
+root_id=$(findmnt -rn -o MAJ:MIN / | awk 'NR==1 {print $1}')
+root_sys=$(readlink -f "/sys/dev/block/$root_id")
+if [ -f "$root_sys/partition" ]; then system_disk=$(basename "$(dirname "$root_sys")");else system_disk=${root_sys##*/};fi
+user=$(awk -F: '$3==1000 {print $1;exit}' /etc/passwd)
+[ -n "$user" ] || exit 1
+prefix="/run/media/$user"
+removable() {
+    sys=$(readlink -f "/sys/class/block/$1")
+    parent=$sys
+    [ ! -f "$sys/partition" ] || parent=$(dirname "$sys")
+    [ "${parent##*/}" != "$system_disk" ] || return 1
+    case "$sys" in */usb*/*) return 0;; esac
+    [ "$(cat "$parent/removable" 2>/dev/null || echo 0)" = 1 ] || case "${parent##*/}" in mmcblk*) return 0;; *) return 1;; esac
+}
+valid() {
+    case "${1:-}" in ''|*[!a-zA-Z0-9]*) echo 'Identifiant de périphérique invalide' >&2;return 1;; esac
+    [ -b "/dev/$1" ] && [ -d "/sys/class/block/$1" ] || return 1
+    removable "$1" || { echo 'Seuls les supports amovibles peuvent être montés ici.' >&2;return 1; }
+}
+case "${1:-list}" in
+list)
+    bytes=$(( $(cat "/sys/class/block/$system_disk/size") * 512 ))
+    printf 'SYSTEM\t%s\t%s\tDisque système\tsystem\t/\t0\n' "$system_disk" "$bytes"
+    for entry in /sys/class/block/*; do
+        dev=${entry##*/}
+        case "$dev" in loop*|ram*|zram*|dm-*) continue;; esac
+        removable "$dev" || continue
+        # A partitioned disk is represented by its actual volumes, not duplicates.
+        if [ ! -f "$entry/partition" ]; then
+            children=0
+            for part in "$entry"/*/partition; do [ ! -f "$part" ] || children=1;done
+            [ "$children" = 0 ] || continue
+        fi
+        type=$(blkid -o value -s TYPE "/dev/$dev" 2>/dev/null || :)
+        label=$(blkid -o value -s LABEL "/dev/$dev" 2>/dev/null | tr '\t\r\n' '   ' || :)
+        [ -n "$label" ] || label="Support amovible ($dev)"
+        bytes=$(( $(cat "$entry/size") * 512 ))
+        mounted=$(findmnt -rn -S "/dev/$dev" -o TARGET 2>/dev/null | head -n 1 || :)
+        allowed=0
+        case "$type" in vfat|ext4|ext3|ext2|exfat|ntfs3|ntfs|iso9660|udf) allowed=1;; esac
+        printf 'VOLUME\t%s\t%s\t%s\t%s\t%s\t%s\n' "$dev" "$bytes" "$label" "$type" "$mounted" "$allowed"
+    done
+    ;;
+mount)
+    dev=${2:-};valid "$dev"
+    old=$(findmnt -rn -S "/dev/$dev" -o TARGET 2>/dev/null | head -n 1 || :)
+    if [ -n "$old" ]; then printf 'MOUNTED\t%s\n' "$old";exit 0;fi
+    type=$(blkid -o value -s TYPE "/dev/$dev" 2>/dev/null || :)
+    options=nosuid,nodev
+    case "$type" in
+      vfat|exfat) options="$options,uid=1000,gid=1000,umask=022";;
+      ntfs|ntfs3) type=ntfs3;options="$options,uid=1000,gid=1000,umask=022";;
+      ext4|ext3|ext2) :;;
+      iso9660|udf) options="$options,ro";;
+      *) echo 'Ce support ne contient pas de système de fichiers pris en charge.' >&2;exit 1;;
+    esac
+    point="$prefix/$dev"
+    mkdir -p /run/media "$prefix" "$point"
+    chmod 755 /run/media "$prefix" "$point"
+    mount -t "$type" -o "$options" "/dev/$dev" "$point"
+    printf 'MOUNTED\t%s\n' "$point"
+    ;;
+unmount)
+    dev=${2:-};valid "$dev"
+    point=$(findmnt -rn -S "/dev/$dev" -o TARGET 2>/dev/null | head -n 1 || :)
+    case "$point" in "$prefix"/*) :;; *) echo 'Ce volume n’a pas été monté par Ruxen.' >&2;exit 1;; esac
+    sync
+    umount "$point"
+    rmdir "$point" 2>/dev/null || :
+    printf 'Le support peut être retiré.\n'
+    ;;
+*) echo 'Commande de stockage inconnue' >&2;exit 2;;
+esac

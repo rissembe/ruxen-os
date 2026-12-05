@@ -1,0 +1,10 @@
+#!/bin/sh
+# Interface locale uniquement. Aucun transport réseau n'est implémenté.
+set -eu
+[ "${1:-}" = queue ] || { echo 'Usage: ruxen-crash-outbox queue RAPPORT.json' >&2; exit 2; }
+case "${2:-}" in /data/log/crash/*.json) :;; *) exit 2;; esac
+[ -f "$2" ] || exit 1
+[ -f /data/system/crash-report-consent ] || { echo 'Consentement absent' >&2; exit 1; }
+[ "$(cat /data/system/crash-report-consent)" = yes ] || exit 1
+mkdir -p /data/log/crash/outbox
+cp -- "$2" /data/log/crash/outbox/

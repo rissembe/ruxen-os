@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+kind=${1:-texte}
+name=${2:-}
+case "$kind" in
+ texte) template=/usr/share/ruxen/templates/Document.txt; default='Nouveau fichier.txt';;
+ document) template=/usr/share/ruxen/templates/Document.txt; default='Nouveau document.txt';;
+ script) template=/usr/share/ruxen/templates/Script.sh; default='Nouveau script.sh';;
+ *) echo 'Usage : nouveau-fichier [texte|document|script] [chemin]' >&2;exit 2;;
+esac
+[ -n "$name" ] || name=$default
+[ ! -e "$name" ] || { echo 'Le fichier existe déjà' >&2;exit 1; }
+cp -- "$template" "$name"
+[ "$kind" != script ] || chmod u+x "$name"
+printf '%s\n' "$name"

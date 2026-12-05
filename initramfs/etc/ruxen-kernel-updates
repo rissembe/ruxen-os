@@ -1,0 +1,20 @@
+#!/bin/sh
+# Informational only: never replace a running kernel with untested upstream files.
+set -eu
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+current=$(uname -r)
+printf 'Noyau installé : Linux %s\n' "$current"
+branch=$(printf '%s\n' "$current" | cut -d. -f1,2)
+index=$(mktemp /run/ruxen-kernel-releases.XXXXXX)
+trap 'rm -f "$index"' EXIT
+if ! /usr/bin/curl --proto '=https' --connect-timeout 5 --max-time 15 -fsS https://www.kernel.org/releases.json -o "$index"; then
+    echo 'Impossible de vérifier les versions Linux : connexion Internet indisponible.'
+    exit 1
+fi
+latest=$(/usr/bin/jq -r --arg branch "$branch." '[.releases[] | select(.version | startswith($branch))][0].version // empty' "$index")
+if [ -n "$latest" ]; then
+    printf 'Dernière version publiée pour la branche %s : %s\n' "$branch" "$latest"
+    if [ "$latest" = "$current" ]; then echo 'Cette version du noyau est à jour dans sa branche.'
+    else echo 'Une version amont différente existe. Son intégration doit être préparée et testée par Ruxen.';fi
+else echo 'Aucune version correspondant à cette branche dans l’index courant.';fi
+printf '\nLes versions amont sont informatives. Seul un paquet noyau Ruxen validé et signé pourra être installé.\n'

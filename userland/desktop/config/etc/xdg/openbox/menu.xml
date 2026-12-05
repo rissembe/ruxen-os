@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Ruxen OS — menus Openbox (fenêtres des applications externes). -->
+<openbox_menu xmlns="http://openbox.org/3.4/menu">
+ <menu id="ruxen-snap" label="Disposer la fenêtre">
+  <item label="Moitié gauche"><action name="Unmaximize"/><action name="MoveResizeTo"><x>0</x><y>0</y><width>50%</width><height>100%</height></action></item>
+  <item label="Moitié droite"><action name="Unmaximize"/><action name="MoveResizeTo"><x>-0</x><y>0</y><width>50%</width><height>100%</height></action></item>
+  <item label="Quart haut gauche"><action name="Unmaximize"/><action name="MoveResizeTo"><x>0</x><y>0</y><width>50%</width><height>50%</height></action></item>
+  <item label="Quart haut droit"><action name="Unmaximize"/><action name="MoveResizeTo"><x>-0</x><y>0</y><width>50%</width><height>50%</height></action></item>
+  <item label="Quart bas gauche"><action name="Unmaximize"/><action name="MoveResizeTo"><x>0</x><y>-0</y><width>50%</width><height>50%</height></action></item>
+  <item label="Quart bas droit"><action name="Unmaximize"/><action name="MoveResizeTo"><x>-0</x><y>-0</y><width>50%</width><height>50%</height></action></item>
+  <separator/>
+  <item label="Plein écran"><action name="ToggleFullscreen"/></item>
+ </menu>
+ <menu id="ruxen-window" label="Fenêtre">
+  <item label="Réduire"><action name="Iconify"/></item>
+  <item label="Agrandir / restaurer"><action name="ToggleMaximize"/></item>
+  <menu id="ruxen-snap"/>
+  <item label="Toujours au premier plan"><action name="ToggleAlwaysOnTop"/></item>
+  <separator/>
+  <item label="Fermer"><action name="Close"/></item>
+ </menu>
+</openbox_menu>

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Utilitaire de disque
+Comment=Vérifier, réparer, formater et chiffrer vos disques
+Exec=ruxen-run /usr/bin/ruxen-disks
+Icon=drive-multidisk
+Categories=System;Utility;
+Keywords=disque;usb;formater;effacer;réparer;chiffrer;coffre;
+Terminal=false
+StartupNotify=true

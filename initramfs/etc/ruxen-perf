@@ -1,0 +1,107 @@
+#!/bin/sh
+# Ruxen bureau Linux : prélève les compteurs du noyau, sans benchmark ni écriture.
+set -eu
+export LC_ALL=C
+proc=${RUXEN_PERF_PROC_ROOT:-/proc}
+interval=2
+samples=1
+disk=
+csv=0
+usage() {
+    printf '%s\n' 'Usage : ruxen-perf [--watch | --samples N] [--interval 1..60] [--disk sda] [--csv]' \
+        'Mesure le CPU, la RAM et, si demandé, le débit réel du disque. Ctrl+C pour arrêter.'
+}
+die() { printf '%s\n' "$*" >&2; exit 2; }
+bounded_integer() {
+    case "$1" in ''|*[!0-9]*) return 1;; esac
+    [ "$1" -ge 1 ] 2>/dev/null && [ "$1" -le "$2" ] 2>/dev/null
+}
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --help|-h) usage; exit 0 ;;
+        --watch) samples=0; shift ;;
+        --csv) csv=1; shift ;;
+        --samples|--interval|--disk)
+            flag=$1
+            [ "$#" -ge 2 ] || die "Valeur manquante pour $flag."
+            value=$2
+            case "$flag" in
+                --samples) bounded_integer "$value" 86400 || die 'Nombre de mesures invalide.'; samples=$value ;;
+                --interval) bounded_integer "$value" 60 || die 'Intervalle invalide (1–60 s).'; interval=$value ;;
+                --disk)
+                    case "$value" in ''|.*|*[!a-zA-Z0-9._-]*) die 'Utiliser un nom Linux, par exemple sda.';; esac
+                    disk=$value ;;
+            esac
+            shift 2 ;;
+        *) usage >&2; die "Option inconnue : $1" ;;
+    esac
+done
+for file in stat meminfo uptime; do
+    [ -r "$proc/$file" ] || die "Compteur Linux absent : $file."
+done
+if [ -n "$disk" ]; then
+    [ -r "$proc/diskstats" ] || die 'Compteurs disque indisponibles.'
+    awk -v device="$disk" '$3==device && NF>=10 {found=1} END{exit !found}' "$proc/diskstats" ||
+        die "Disque introuvable dans les compteurs Linux : $disk."
+fi
+cpu() {
+    awk '$1=="cpu" && NF>=9 {
+        total=0; for(i=2;i<=9;i++)total+=$i
+        printf "%.0f %.0f %.0f\n",total,$5,$6; found=1; exit
+    } END{if(!found)exit 1}' "$proc/stat"
+}
+sectors() {
+    if [ -n "$disk" ]; then
+        awk -v device="$disk" '$3==device && NF>=10 {print $6,$10;found=1;exit}
+            END{if(!found)print "-1 -1"}' "$proc/diskstats"
+    else
+        printf '%s\n' '-1 -1'
+    fi
+}
+uptime() { awk 'NR==1 {print $1;exit}' "$proc/uptime"; }
+memory() {
+    awk '$1=="MemTotal:"{total=$2} $1=="MemAvailable:"{avail=$2; have=1}
+         $1=="MemFree:"{free=$2} $1=="Buffers:"{buf=$2} $1=="Cached:"{cache=$2}
+         END {
+            if(total<=0)exit 1
+            if(!have)avail=free+buf+cache
+            if(avail<0)avail=0
+            if(avail>total)avail=total
+            printf "%.1f %.1f %.1f\n",100*(total-avail)/total,(total-avail)/1024,total/1024
+         }' "$proc/meminfo"
+}
+if [ "$csv" -eq 1 ]; then
+    printf '%s\n' 'timestamp,cpu_pct,iowait_pct,ram_pct,ram_used_mib,ram_total_mib,disk,read_mib_s,write_mib_s'
+fi
+n=0
+while [ "$samples" -eq 0 ] || [ "$n" -lt "$samples" ]; do
+    c0=$(cpu) || die 'Impossible de lire les compteurs CPU.'
+    d0=$(sectors)
+    u0=$(uptime)
+    sleep "$interval"
+    c1=$(cpu) || die 'Impossible de lire les compteurs CPU.'
+    d1=$(sectors)
+    u1=$(uptime)
+    mem=$(memory) || die 'Impossible de lire la RAM.'
+    ts=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+    awk -v a="$c0" -v b="$c1" -v da="$d0" -v db="$d1" -v old="$u0" -v now="$u1" \
+        -v mem="$mem" -v disk="$disk" -v ts="$ts" -v csv="$csv" 'BEGIN {
+        split(a,x);split(b,y);split(da,rx);split(db,ry);split(mem,m)
+        dt=y[1]-x[1]; idle=y[2]-x[2]; wait=y[3]-x[3]; elapsed=now-old
+        cpu="n/a"; io="n/a"; read="n/a"; write="n/a"
+        if(dt>0 && idle>=0 && wait>=0 && idle+wait<=dt) {
+            cpu=sprintf("%.1f",100*(dt-idle-wait)/dt); io=sprintf("%.1f",100*wait/dt)
+        }
+        if(disk!="" && elapsed>0 && rx[1]>=0 && ry[1]>=rx[1] && ry[2]>=rx[2]) {
+            read=sprintf("%.2f",(ry[1]-rx[1])/2048/elapsed)
+            write=sprintf("%.2f",(ry[2]-rx[2])/2048/elapsed)
+        }
+        if(csv)printf "%s,%s,%s,%s,%s,%s,%s,%s,%s\n",ts,cpu,io,m[1],m[2],m[3],disk,read,write
+        else {
+            printf "%s | CPU %s %% | Attente E/S %s %% | RAM %s / %s Mio (%s %%)",ts,cpu,io,m[2],m[3],m[1]
+            if(disk!="")printf " | %s lecture %s Mio/s, écriture %s Mio/s",disk,read,write
+            print ""
+        }
+    }'
+    n=$((n+1))
+done

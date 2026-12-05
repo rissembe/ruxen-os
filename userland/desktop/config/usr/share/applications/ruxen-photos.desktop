@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Photos
+Comment=Voir et retoucher vos photos
+Exec=ruxen-photos %f
+Icon=ruxen-photos
+Categories=Graphics;Photography;Viewer;
+Terminal=false
+StartupNotify=true
+MimeType=image/jpeg;image/png;image/gif;image/webp;image/bmp;image/x-bmp;image/tiff;image/svg+xml;image/x-icon;image/vnd.microsoft.icon;image/heif;image/heic;image/avif;image/x-portable-pixmap;image/x-portable-graymap;image/x-portable-bitmap;image/x-xpixmap;image/x-tga;image/vnd.wap.wbmp;

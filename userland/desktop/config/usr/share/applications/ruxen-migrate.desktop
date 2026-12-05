@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Récupérer mes fichiers
+Comment=Récupérez les fichiers de votre ancien ordinateur
+Exec=/usr/bin/ruxen-migrate
+Icon=ruxen-migrate
+Terminal=false
+Categories=System;Utility;
+StartupNotify=true
+Keywords=sauvegarde;fichiers;migration;ancien ordinateur;

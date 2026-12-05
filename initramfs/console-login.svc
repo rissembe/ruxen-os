@@ -1,0 +1,2 @@
+exec=/bin/busybox getty -L -l /etc/ruxen-console-login 115200 ttyAMA0 vt100
+respawn=yes

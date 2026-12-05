@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Fichiers
+Exec=/usr/bin/ruxen-desktop --files %f
+Icon=/usr/share/ruxen/ruxen-files.svg
+Terminal=false
+MimeType=inode/directory;

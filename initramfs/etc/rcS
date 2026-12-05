@@ -1,0 +1,12 @@
+#!/bin/sh
+# Discover wired interfaces, including names other than eth0. Keep DHCP alive.
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+hostname "$(cat /etc/hostname)"
+/bin/busybox ip link set lo up
+for net in /sys/class/net/*; do
+    iface=${net##*/}
+    [ "$iface" != lo ] && [ ! -d "$net/wireless" ] || continue
+    /bin/busybox ip link set "$iface" up 2>/dev/null || continue
+    [ -f /data/system/network/ethernet.conf ] && continue
+    /bin/busybox udhcpc -i "$iface" -b -s /etc/udhcpc.script -p "/run/udhcpc-$iface.pid" >>/data/log/network.log 2>&1 &
+done

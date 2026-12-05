@@ -1,0 +1,2 @@
+exec=/etc/start-network
+respawn=yes

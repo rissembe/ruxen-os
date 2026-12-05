@@ -1,0 +1,106 @@
+/* Ruxen OS — thème GTK 3.
+   Base : Adwaita (intégré à GTK), recoloré aux couleurs de Ruxen.
+   S'applique aux applications GTK externes : LibreOffice (greffon gtk3),
+   Firefox, Evince… Les couleurs nommées redéfinies ici remplacent celles
+   d'Adwaita partout où elles sont utilisées. */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained.css");
+
+@define-color theme_fg_color #1d1f27;
+@define-color theme_text_color #1d1f27;
+@define-color theme_bg_color #f4f2ed;
+@define-color theme_base_color #fffefb;
+@define-color theme_selected_bg_color #e39b2d;
+@define-color theme_selected_fg_color #1b1406;
+@define-color theme_unfocused_fg_color #1d1f27;
+@define-color theme_unfocused_text_color #1d1f27;
+@define-color theme_unfocused_bg_color #f4f2ed;
+@define-color theme_unfocused_base_color #fffefb;
+@define-color theme_unfocused_selected_bg_color #e9b25c;
+@define-color theme_unfocused_selected_fg_color #1b1406;
+@define-color insensitive_bg_color #efede7;
+@define-color insensitive_fg_color #a29e95;
+@define-color insensitive_base_color #fbfaf7;
+@define-color borders #e0ddd4;
+@define-color unfocused_borders #e4e1d9;
+@define-color warning_color #c97f12;
+@define-color error_color #c0392b;
+@define-color success_color #3f8f5a;
+@define-color accent_color #c97f12;
+@define-color accent_bg_color #e39b2d;
+@define-color accent_fg_color #1b1406;
+
+* { -gtk-outline-radius: 8px; }
+*:focus { outline-color: alpha(#e39b2d, .6); }
+
+window, .background { background-color: @theme_bg_color; color: @theme_fg_color; }
+
+/* Fenêtre = un seul bloc, pour toutes les applications GTK : ni coins, ni
+   ombre, ni marge côté GTK. Le compositeur (picom) arrondit et ombre la
+   fenêtre entière, contenu compris : aucun cadre plaqué, aucun coin qui
+   dépasse. */
+window.csd, window.solid-csd, window.ssd { border-radius: 0; }
+decoration, window.csd decoration, window.solid-csd decoration, window.ssd decoration,
+window.csd.popup decoration, window.csd.tiled decoration, window.maximized decoration {
+  border-radius: 0; border: 0; box-shadow: none; margin: 0; padding: 0;
+}
+
+/* Barres de titre : de la couleur de la fenêtre, plates, sans séparation. */
+headerbar, .titlebar {
+  background-image: none; background-color: @theme_bg_color; color: #1d1f27;
+  border: 0; border-radius: 0; box-shadow: none; min-height: 42px;
+}
+headerbar:backdrop, .titlebar:backdrop { background-color: @theme_bg_color; }
+headerbar .title { font-weight: 600; }
+headerbar button.titlebutton {
+  min-width: 40px; min-height: 30px; padding: 0; border-radius: 6px;
+  background: transparent; border: 0; box-shadow: none;
+}
+headerbar button.titlebutton:hover { background-color: alpha(#14161f, .09); }
+headerbar button.titlebutton.close:hover { background-color: #e0392b; color: #fff; }
+headerbar button.titlebutton.close:hover image { color: #fff; }
+/* Boutons : plats, arrondis, relief discret. */
+button {
+  background-image: none; background-color: #fbfaf7; color: #1d1f27;
+  border: 1px solid #e0ddd4; border-radius: 8px; box-shadow: none; text-shadow: none;
+}
+button:hover { background-color: #ffffff; border-color: #d3cfc5; }
+button:active, button:checked { background-color: #efe9dc; border-color: #d3cfc5; }
+button.flat, toolbar button, .toolbar button { background-color: transparent; border-color: transparent; }
+button.flat:hover, toolbar button:hover, .toolbar button:hover { background-color: alpha(#14161f, .07); }
+button.suggested-action { background-color: #e39b2d; border-color: #d48c1f; color: #1b1406; }
+button.suggested-action:hover { background-color: #ecab45; }
+button.destructive-action { background-color: #d2402f; border-color: #b9331f; color: #fff; }
+
+/* Champs de saisie. */
+entry, spinbutton:not(.vertical) {
+  background-image: none; background-color: #fffefb; border: 1px solid #e0ddd4;
+  border-radius: 8px; box-shadow: none; min-height: 30px;
+}
+entry:focus, spinbutton:focus { border-color: #e39b2d; box-shadow: 0 0 0 2px alpha(#e39b2d, .18); }
+
+/* Barres d'outils (LibreOffice), menus et onglets. */
+toolbar, .toolbar, .primary-toolbar { background-image: none; background-color: #f4f2ed; border: 0; padding: 3px; }
+menubar { background-color: #f4f2ed; border-bottom: 1px solid #ebe8e1; padding: 0 4px; }
+menubar > menuitem { padding: 6px 10px; border-radius: 6px; }
+menubar > menuitem:hover { background-color: alpha(#14161f, .07); box-shadow: none; color: #1d1f27; }
+menu, .menu, .context-menu, popover.menu {
+  background-color: #fbfaf7; border: 1px solid #e4e1d9; border-radius: 10px; padding: 4px;
+}
+menu menuitem { padding: 6px 12px; border-radius: 6px; }
+menu menuitem:hover { background-color: #fbefd9; color: #3d2a07; }
+notebook > header { background-color: #efede7; border-color: #e0ddd4; }
+notebook > header tab { border-radius: 8px 8px 0 0; padding: 6px 14px; }
+notebook > header tab:checked { background-color: #fbfaf7; box-shadow: inset 0 -2px #e39b2d; }
+
+/* Sélections, interrupteurs, curseurs, barres de progression. */
+selection, *:selected, treeview.view:selected, row:selected {
+  background-color: #fbefd9; color: #3d2a07;
+}
+switch:checked { background-color: #e39b2d; border-color: #d48c1f; }
+check:checked, radio:checked { background-image: none; background-color: #e39b2d; border-color: #d48c1f; color: #1b1406; }
+scale highlight, progressbar progress, levelbar block.filled { background-image: none; background-color: #e39b2d; border-color: #d48c1f; }
+scrollbar slider { background-color: alpha(#14161f, .28); border-radius: 8px; min-width: 6px; min-height: 6px; }
+scrollbar slider:hover { background-color: alpha(#14161f, .45); }
+
+tooltip, tooltip.background { background-color: rgba(20,22,31,.94); color: #f6f4ef; border-radius: 8px; }
+tooltip * { color: #f6f4ef; }

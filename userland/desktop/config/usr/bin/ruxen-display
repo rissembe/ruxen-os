@@ -1,0 +1,39 @@
+#!/bin/sh
+# Ruxen OS — définition et mise à l'échelle de l'écran (session X).
+#   ruxen-display apply LARGEURxHAUTEUR   applique un mode, le crée si besoin
+#   ruxen-display current                 affiche le mode actif
+#   ruxen-display restore                 réapplique les préférences au login
+set -eu
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+prefs="${XDG_CONFIG_HOME:-$HOME/.config}/ruxen/desktop.ini"
+pref() { [ -r "$prefs" ] && sed -n "s/^$1=//p" "$prefs" | tail -n 1; }
+output() { xrandr --query | awk '/ connected/ {print $1; exit}'; }
+current() { xrandr --query | awk '/\*/ {print $1; exit}'; }
+apply() {
+    mode=$1
+    case "$mode" in [0-9]*x[0-9]*) :;; *) echo "Mode invalide : $mode" >&2; exit 2;; esac
+    case "$mode" in *[!0-9x]*) echo "Mode invalide : $mode" >&2; exit 2;; esac
+    out=$(output); [ -n "$out" ] || { echo 'Aucun écran connecté' >&2; exit 1; }
+    if ! xrandr --query | awk -v m="$mode" '$1==m {f=1} END {exit !f}'; then
+        # Mode absent de la liste du pilote : on le calcule (CVT, 60 Hz).
+        w=${mode%x*}; h=${mode#*x}
+        line=$(cvt "$w" "$h" 60 | sed -n 's/^Modeline //p')
+        [ -n "$line" ] || { echo "Impossible de calculer $mode" >&2; exit 1; }
+        name=$(echo "$line" | awk '{print $1}' | tr -d '"')
+        timings=$(echo "$line" | cut -d' ' -f2-)
+        # shellcheck disable=SC2086
+        xrandr --newmode "$name" $timings 2>/dev/null || :
+        xrandr --addmode "$out" "$name"
+        mode=$name
+    fi
+    xrandr --output "$out" --mode "$mode"
+}
+case "${1:-current}" in
+    current) current ;;
+    apply) [ $# -eq 2 ] || exit 2; apply "$2" ;;
+    restore)
+        mode=$(pref display-mode)
+        [ -n "$mode" ] && apply "$mode" 2>/dev/null || :
+        ;;
+    *) echo 'Usage : ruxen-display current|apply MODE|restore' >&2; exit 2 ;;
+esac

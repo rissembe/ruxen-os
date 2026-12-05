@@ -1,0 +1,22 @@
+#!/bin/sh
+case "${1:-help}" in
+help|--help)
+    printf '%s\n' 'Ruxen — outils du système' '  ruxen files       Ouvrir les fichiers' '  ruxen settings    Ouvrir les paramètres' '  ruxen browser     Ouvrir le navigateur' '  ruxen mail        Ouvrir Courrier' '  ruxen maps        Ouvrir Cartes' '  ruxen store       Ouvrir la boutique' '  ruxen lock        Verrouiller la session' '  ruxen network     État réel du réseau' '  ruxen updates     Vérifier Linux puis les paquets Ruxen' '  ruxen doctor      Diagnostic local';;
+files|settings|store|terminal) exec /usr/bin/ruxen-desktop "--$1";;
+browser) shift;exec /usr/bin/ruxen-browser "$@";;
+mail) exec /usr/bin/ruxen-mail;;
+maps) shift;exec /usr/lib/ruxen/apps/Cartes.rxapp/bin/ruxen-maps "$@";;
+lock) exec /usr/bin/ruxen-lock;;
+network) exec /usr/bin/ruxen-admin network status;;
+updates) /usr/bin/ruxen-admin kernel-check;exec /usr/bin/ruxen-admin updates;;
+doctor)
+    uname -srmo
+    id
+    printf '\nStockage\n';df -h / "$HOME"
+    printf '\nTerminaux et mémoire partagée\n';grep -E ' /dev/(pts|shm) ' /proc/mounts
+    printf '\nDNS\n';cat /etc/resolv.conf
+    printf '\nRoutes\n';ip route
+    printf '\nRéseau\n';/usr/bin/ruxen-admin network status
+    ;;
+*) echo 'Commande inconnue. Saisissez ruxen help.' >&2;exit 2;;
+esac

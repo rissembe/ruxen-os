@@ -1,0 +1,250 @@
+#!/bin/sh
+# Client privilégié ; aucun fichier de configuration n'est exécuté comme du code.
+set -eu
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+umask 077
+base=/data/system/update
+esp=/run/ruxen-esp
+key=/usr/share/ruxen/update-key.pem
+[ -r "$key" ] || key=/etc/ruxen/keys/build.pem
+current=$(sed -n 's/^VERSION_ID=//p' /etc/os-release | tr -d '"' | head -n 1)
+get() { [ ! -f "$1" ] || sed -n "s/^$2=//p" "$1" | head -n 1; }
+put() { printf '%s\n' "$2" > "$base/$1.new"; mv -f "$base/$1.new" "$base/$1"; }
+state() { put state "$1"; }
+fail() { put error "$*"; state error; printf '%s\n' "$*" >&2; exit 1; }
+config() {
+ channel=$(get /etc/ruxen/update.conf channel); branch=$(get /etc/ruxen/update.conf branch)
+ [ ! -f "$base/branch" ] || branch=$(cat "$base/branch")
+ branch=${branch:-stable}; case "$branch" in stable|beta) :;; *) fail 'Canal inconnu.';; esac
+ channel=${channel%/}; [ -n "$channel" ] || fail 'Aucun serveur de mises à jour configuré.'
+}
+url_ok() {
+ case "$1" in
+ https://*) [ -n "${1#https://}" ] && ! printf '%s' "$1" | LC_ALL=C grep -q '[[:space:][:cntrl:]]';;
+ http://10.0.2.2:*)
+  [ -f /data/system/update-dev ] || return 1
+  port=${1#http://10.0.2.2:}; port=${port%%/*}
+  case "$port" in ''|*[!0-9]*) return 1;; esac
+  [ "$port" -gt 0 ] && [ "$port" -le 65535 ];;
+ *) return 1;; esac
+}
+fetch() {
+ url_ok "$1" || fail 'Adresse de téléchargement refusée.'
+ case "$1" in https://*) proto='=https'; redirects=--location;; *) proto='=http'; redirects=;; esac
+ curl --fail ${redirects:+--location} --proto "$proto" --proto-redir "$proto" --connect-timeout 15 --max-time 1800 --retry 2 "$1" -o "$2"
+}
+verify() { openssl dgst -sha256 -verify "$key" -signature "$2" "$1" >/dev/null 2>&1 || fail 'La signature de la mise à jour est invalide.'; }
+manifest() {
+ verify "$base/latest.json" "$base/latest.json.sig"
+ jq -e '(.format == 1) and (.version|type=="string" and test("^[0-9]+[.][0-9]+[.][0-9]+$")) and
+ (.date|type=="string" and length<64) and (.title|type=="string" and length>0 and length<200 and (test("[\\r\\n]")|not)) and
+ (.highlights|type=="array" and length>=3 and length<=6 and all(.[];type=="string" and length<300 and (test("[\\r\\n]")|not))) and
+ (.notes_url|type=="string" and length<2048) and (.url|type=="string" and length<2048) and
+ (.size|type=="number" and .>0 and .<=68719476736 and floor==.) and
+ (.sha256|type=="string" and test("^[a-f0-9]{64}$"))' "$base/latest.json" >/dev/null || fail 'Les informations de mise à jour sont illisibles.'
+ url=$(jq -r .url "$base/latest.json"); url_ok "$url" || fail 'Adresse de l’image refusée.'
+ size=$(jq -r .size "$base/latest.json"); digest=$(jq -r .sha256 "$base/latest.json")
+ version=$(jq -r .version "$base/latest.json")
+}
+boot_state() {
+ [ -f "$esp/ruxen/state" ] && mountpoint -q "$esp" || fail 'Le système installé ne prend pas en charge les mises à jour A/B.'
+ active=$(get "$esp/ruxen/state" active); previous=$(get "$esp/ruxen/state" previous); pending=$(get "$esp/ruxen/state" pending)
+ case "$active:$previous:$pending" in A:A:0|A:B:0|B:A:0|B:B:0|A:B:1|B:A:1) :;; *) fail 'État de démarrage invalide.';; esac
+ running=$(cat /run/ruxen-slot)
+ case "$running" in A|B) :;; *) fail 'Emplacement démarré inconnu.';; esac
+ disk=$(cat /run/ruxen-disk)
+ case "$disk" in /dev/*) [ -b "$disk" ] || fail 'Disque système absent.';; *) fail 'Disque système invalide.';; esac
+}
+write_boot() {
+ # Le bloc grubenv est publié avant le choix actif ; une coupure garde
+ # l'ancien choix valide, ou init répare le sélecteur au prochain démarrage.
+ trial=; [ "$3" != 1 ] || trial=$1
+ header=$(printf '# GRUB Environment Block\nruxen_trial=%s\nruxen_tries=0\n' "$trial")
+ length=$(printf '%s\n' "$header" | wc -c)
+ { printf '%s\n' "$header"; head -c "$((1024-length))" /dev/zero | tr '\000' '#'; } > "$esp/ruxen/attempts.env.new"
+ sync; mv -f "$esp/ruxen/attempts.env.new" "$esp/ruxen/attempts.env"; sync
+ printf 'active=%s\nprevious=%s\npending=%s\ntries=0\n' "$1" "$2" "$3" > "$esp/ruxen/state.new"
+ sync; mv -f "$esp/ruxen/state.new" "$esp/ruxen/state"; sync
+ printf 'set ruxen_slot=%s\n' "$1" > "$esp/ruxen/slot.cfg.new"
+ sync; mv -f "$esp/ruxen/slot.cfg.new" "$esp/ruxen/slot.cfg"; sync
+}
+part() { case "$disk" in *[0-9]) printf '%sp%s' "$disk" "$1";; *) printf '%s%s' "$disk" "$1";; esac; }
+show_status() {
+ printf 'current=%s\n' "$current"
+ for field in available state progress title size_mb error checked auto_check auto_download branch; do
+  value=; [ ! -f "$base/$field" ] || value=$(cat "$base/$field")
+  if [ "$field" = branch ] && [ -z "$value" ]; then value=$(get /etc/ruxen/update.conf branch); fi
+  case "$field" in state) value=${value:-idle};; progress) value=${value:-0};; auto_check) value=${value:-1};; auto_download) value=${value:-0};; branch) value=${value:-stable};; esac
+  printf '%s=%s\n' "$field" "$value"
+ done
+ printf 'notes_file=/run/ruxen-update-notes\n'
+ if [ -f "$base/latest.json" ]; then jq -r '.highlights[] | "highlight="+.' "$base/latest.json"; fi
+ printf 'pending=%s\n' "$(get "$esp/ruxen/state" pending)"
+ [ ! -f "$base/history" ] || sed 's/^/history=/' "$base/history"
+}
+[ "$(id -u)" = 0 ] || { echo 'Droits administrateur requis.' >&2; exit 1; }
+[ "${1:-}" != status ] || { show_status; exit 0; }
+if [ "${1:-}" = automatic ]; then
+ [ "$(get "$esp/ruxen/state" pending)" != 1 ] || exit 0
+ auto=1; [ ! -f "$base/auto_check" ] || auto=$(cat "$base/auto_check")
+ [ "$auto" = 1 ] || exit 0
+ /etc/ruxen-update check
+ auto=0; [ ! -f "$base/auto_download" ] || auto=$(cat "$base/auto_download")
+ [ "$auto" != 1 ] || /etc/ruxen-update download
+ exit 0
+fi
+mkdir -p "$base"; chmod 700 "$base"
+# flock libère automatiquement le verrou même après SIGKILL.
+exec 9> "$base/lock"
+if [ "${1:-}" = cancel ]; then
+ if flock -n 9; then
+  boot_state
+  if [ "$pending" = 1 ]; then
+   [ "$running" != "$active" ] || fail 'La mise à jour a déjà démarré. Utilisez le retour à la version précédente.'
+   write_boot "$running" "$running" 0
+  fi
+  rm -f "$base/image.part" "$base/image.img" "$base/cancel"; put progress 0; state idle
+ else : > "$base/cancel"; fi
+ exit 0
+fi
+flock -n 9 || { echo 'Une opération est déjà en cours.' >&2; exit 1; }
+rm -f "$base/cancel"
+finish() {
+ result=$?
+ if [ "$result" -ne 0 ] && [ "${cancelled:-0}" != 1 ] && [ "$(cat "$base/state" 2>/dev/null || :)" != error ]; then
+  put error 'L’opération a échoué. Vérifiez la connexion et réessayez.'; state error
+ fi
+ rm -f "$base/curl-progress"
+ [ -z "${mountdir:-}" ] || umount "$mountdir" 2>/dev/null || :
+}
+trap finish EXIT
+trap 'fail "Opération interrompue ; vous pouvez reprendre le téléchargement."' HUP INT TERM
+put error ''
+case "${1:-}" in
+check)
+ config; state checking
+ # Ne jamais remplacer un manifeste utilisé par une mise à jour déjà préparée.
+ boot_state; [ "$pending" = 0 ] || fail 'Une mise à jour attend la confirmation du démarrage.'
+ fetch "$channel/channels/$branch/latest.json" "$base/latest.new"
+ fetch "$channel/channels/$branch/latest.json.sig" "$base/latest.new.sig"
+ verify "$base/latest.new" "$base/latest.new.sig"
+ mv "$base/latest.new.sig" "$base/latest.json.sig"; mv "$base/latest.new" "$base/latest.json"
+ manifest
+ put available "$version"; put title "$(jq -r .title "$base/latest.json")"; put size_mb "$(( (size+1048575)/1048576 ))"
+ jq -r '.highlights[]' "$base/latest.json" > /run/ruxen-update-notes; chmod 644 /run/ruxen-update-notes
+ put checked "$(date -u '+%Y-%m-%d %H:%M UTC')"; put progress 0; state idle
+ if [ "$version" = "$current" ]; then echo 'Ruxen est à jour.'; else jq -r '.title,.highlights[]' "$base/latest.json"; fi
+ ;;
+download)
+ manifest; boot_state; [ "$pending" = 0 ] || fail 'Une mise à jour attend un redémarrage.'
+ [ "$version" != "$current" ] || { echo 'Ruxen est à jour.'; exit 0; }
+ if [ "$(cat "$base/digest" 2>/dev/null || :)" != "$digest" ]; then rm -f "$base/image.part" "$base/image.img"; fi
+ if [ -f "$base/image.img" ] && [ "$(cat "$base/digest" 2>/dev/null || :)" = "$digest" ]; then
+  verify "$base/image.img" "$base/image.sig"; put progress 100; state ready; exit 0
+ fi
+ existing=0; [ ! -f "$base/image.part" ] || existing=$(wc -c < "$base/image.part")
+ if [ "$existing" -gt "$size" ]; then rm -f "$base/image.part"; existing=0; fi
+ free_kib=$(df -Pk "$base" | tail -n 1 | awk '{print $4}')
+ case "$free_kib" in ''|*[!0-9]*) fail 'Espace disponible inconnu.';; esac
+ [ $((free_kib*1024+existing)) -ge $((size+10485760)) ] || fail 'Libérez de l’espace pour télécharger la mise à jour.'
+ put digest "$digest"; state downloading
+ fetch "$url.sig" "$base/image.sig"
+ url_ok "$url" || fail 'Adresse refusée.'
+ case "$url" in https://*) proto='=https'; redirects=--location;; *) proto='=http'; redirects=;; esac
+ if [ "$existing" -lt "$size" ]; then
+ curl --fail ${redirects:+--location} --proto "$proto" --proto-redir "$proto" --connect-timeout 15 --max-time 7200 --retry 2 -C - "$url" -o "$base/image.part" 2> "$base/curl-progress" & transfer=$!
+ while kill -0 "$transfer" 2>/dev/null; do
+  if [ -f "$base/cancel" ]; then kill "$transfer" 2>/dev/null || :; wait "$transfer" 2>/dev/null || :; rm -f "$base/image.part"; put progress 0; cancelled=1; state idle; exit 130; fi
+  bytes=0; [ ! -f "$base/image.part" ] || bytes=$(wc -c < "$base/image.part")
+  p=$((bytes*100/size)); [ "$p" -lt 100 ] || p=99; put progress "$p"
+  bar=; count=0
+  while [ "$count" -lt "$((p/4))" ]; do bar="$bar="; count=$((count+1)); done
+  printf '\r[%-25s] %3s %% Téléchargement de Ruxen' "$bar" "$p"; sleep 1
+ done
+ wait "$transfer" || fail 'Téléchargement interrompu. Relancez pour reprendre.'
+ printf '\n'
+ fi
+ [ "$(wc -c < "$base/image.part" | tr -d ' ')" = "$size" ] || fail 'La taille reçue est incorrecte.'
+ printf '%s  %s\n' "$digest" "$base/image.part" | sha256sum -c - >/dev/null || fail 'Le téléchargement est endommagé.'
+ verify "$base/image.part" "$base/image.sig"
+ mv "$base/image.part" "$base/image.img"; put progress 100; state ready
+ echo 'La mise à jour est prête à être installée.'
+ ;;
+apply)
+ manifest; boot_state
+ [ "$pending" = 0 ] && [ "$active" = "$running" ] || fail 'Confirmez le démarrage avant de préparer une autre mise à jour.'
+ [ -f "$base/image.img" ] || fail 'Téléchargez la mise à jour avant de l’installer.'
+ verify "$base/image.img" "$base/image.sig"
+ printf '%s  %s\n' "$digest" "$base/image.img" | sha256sum -c - >/dev/null || fail 'Image endommagée.'
+ if [ "$active" = A ]; then next=B; number=3; else next=A; number=2; fi
+ device=$(part "$number"); [ -b "$device" ] || fail 'Emplacement de secours absent.'
+ # Ne jamais toucher un emplacement monté, même si l’état ESP a été altéré.
+ devnum=$(cat "/sys/class/block/${device##*/}/dev")
+ ! awk -v d="$devnum" '$3==d {found=1} END {exit !found}' /proc/self/mountinfo || fail 'L’emplacement de secours est utilisé.'
+ capacity=$(cat "/sys/class/block/${device##*/}/size")
+ [ $((capacity*512)) -ge "$size" ] || fail 'La mise à jour est trop volumineuse pour cet appareil.'
+ state applying; put progress 0
+ # L’ancien secours va être remplacé : ne plus le proposer en cas de coupure.
+ write_boot "$active" "$active" 0
+ dd if="$base/image.img" of="$device" bs=4M conv=fsync || fail 'Écriture de la mise à jour impossible.'
+ # Relire les octets effectivement écrits avant de publier le nouvel état.
+ actual=$(head -c "$size" "$device" | sha256sum | cut -d ' ' -f 1)
+ [ "$actual" = "$digest" ] || fail 'La vérification du disque a échoué.'
+ mountdir=/run/ruxen-update-image; mkdir -p "$mountdir"
+ mount -t squashfs -o ro "$device" "$mountdir" || fail 'Image système illisible.'
+ mkdir -p "$esp/ruxen/$next"
+ cp "$mountdir/boot/Image" "$esp/ruxen/$next/Image.new" || fail 'Noyau absent.'
+ cp "$mountdir/boot/initramfs.cpio.gz" "$esp/ruxen/$next/initramfs.cpio.gz.new" || fail 'Démarrage absent.'
+ sync
+ mv "$esp/ruxen/$next/Image.new" "$esp/ruxen/$next/Image"
+ mv "$esp/ruxen/$next/initramfs.cpio.gz.new" "$esp/ruxen/$next/initramfs.cpio.gz"
+ umount "$mountdir"; mountdir=
+ if [ -f "$base/cancel" ]; then cancelled=1; put progress 0; state idle; exit 130; fi
+ write_boot "$next" "$active" 1
+ put progress 100; state ready; echo 'Mise à jour installée. Redémarrez pour en profiter.'
+ ;;
+rollback)
+ boot_state; [ "$active" != "$previous" ] || fail 'Aucune version précédente disponible.'
+ [ -f "$esp/ruxen/$previous/Image" ] || fail 'La version précédente est absente.'
+ write_boot "$previous" "$active" 1; state ready; echo 'La version précédente sera utilisée au redémarrage.'
+ ;;
+mark-success)
+ boot_state
+ [ "$active" = "$running" ] || fail 'Un redémarrage est nécessaire.'
+ if [ "$pending" = 1 ]; then
+  write_boot "$active" "$previous" 0
+  rm -f "$base/image.img" "$base/image.part" "$base/image.sig" "$base/digest"
+  printf '%s — Ruxen %s — démarrage confirmé\n' "$(date -u '+%Y-%m-%d %H:%M')" "$current" >> "$base/history"
+ fi
+ : > /run/ruxen-boot-success
+ state idle; put progress 0
+ ;;
+apps-check)
+ /etc/ruxen-pkg check-updates > "$base/apps-index"
+ count=0
+ while IFS='|' read -r name app_version app_digest app_url; do
+  case "$name" in ''|*[!a-z0-9-]*|ruxen-runtime|ruxen-applications|ruxen-desktop) continue;; esac
+  [ -n "$app_url" ] || continue
+  installed="/data/apps/rpk/usr/share/ruxen/installed/$name.manifest"
+  if [ -f "$installed" ] && grep -Fxq "version=$app_version" "$installed"; then continue; fi
+  printf 'Nouvelle version de %s : %s\n' "$name" "$app_version"; count=$((count+1))
+ done < "$base/apps-index"
+ [ "$count" -gt 0 ] || echo 'Aucune mise à jour d’application disponible.'
+ ;;
+apps-update)
+ /etc/ruxen-pkg update /data/apps/rpk > "$base/apps-log" 2>&1 || fail 'Les applications n’ont pas pu être mises à jour. Réessayez.'
+ echo 'Vos applications ont été mises à jour.'
+ ;;
+preferences)
+ [ "$#" = 3 ] || fail 'Réglage incomplet.'
+ case "$2:$3" in auto-check:0|auto-check:1) put auto_check "$3";; auto-download:0|auto-download:1) put auto_download "$3";; branch:stable|branch:beta) put branch "$3";; *) fail 'Réglage inconnu.';; esac
+ ;;
+reboot)
+ boot_state; [ "$pending" = 1 ] || fail 'Aucun redémarrage requis.'
+ case "${2:-}" in now) reboot;; tonight)
+  # BusyBox crond n'est pas supposé installé. Worker détaché, secret absent.
+  nohup /bin/sh -c 'h=$(date +%H); m=$(date +%M); h=${h#0}; m=${m#0}; delay=$(( (22*60-${h:-0}*60-${m:-0}+1440)%1440 )); sleep "$((delay*60))"; [ "$(sed -n "s/^pending=//p" /run/ruxen-esp/ruxen/state)" != 1 ] || reboot' </dev/null >/dev/null 2>&1 9>&- &
+  echo 'Redémarrage prévu à 22 heures.';; *) fail 'Horaire inconnu.';; esac
+ ;;
+*) fail 'Usage : ruxen-update check|download|apply|status|rollback|cancel|mark-success|preferences|reboot';;
+esac

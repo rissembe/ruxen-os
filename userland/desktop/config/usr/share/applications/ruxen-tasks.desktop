@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Gestionnaire des tâches
+Comment=Processus, performances et applications au démarrage
+Exec=ruxen-tasks
+Icon=utilities-system-monitor
+Categories=System;Monitor;
+Terminal=false
+StartupNotify=true

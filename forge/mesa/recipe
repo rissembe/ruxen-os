@@ -1,0 +1,33 @@
+# Forge Ruxen — recette Mesa (pilotes graphiques), construite sans LLVM.
+# Format clé=valeur. « meson_option » et « pip_dep » peuvent être répétés.
+# Lue par scripts/forge-build.sh ; le conteneur de construction (Debian)
+# n'est jamais livré dans l'image Ruxen.
+composant=mesa
+version=26.2.8
+url=https://archive.mesa3d.org/mesa-26.2.8.tar.xz
+sha256=58878dbad3a4bf7ec29639f5db8e2905631a52169729282a2f2614adf3cecbcf
+archive=mesa-26.2.8.tar.xz
+prefix=/usr
+description=Pilotes graphiques Mesa 26.2.8 construits par la Forge Ruxen : virgl (QEMU), softpipe, v3d ; GLX/EGL/GBM pour Xorg ; sans LLVM, sans Vulkan. (panfrost exige CLC/LLVM en 26.2.8 : exclu tant que LLVM est exclu.)
+dri_drivers=virtio_gpu swrast v3d
+licences=MIT et licences tierces détaillées dans docs/licenses.rst des sources (inventaire livré avec le paquet)
+build_deps=build-essential ninja-build pkg-config python3 python3-pip python3-venv bison flex libdrm-dev libx11-dev libx11-xcb-dev libxext-dev libxfixes-dev libxrender-dev libxdamage-dev libxinerama-dev libxrandr-dev libxcb1-dev libxcb-dri3-dev libxcb-glx0-dev libxcb-present-dev libxcb-shm0-dev libxcb-randr0-dev libxcb-xfixes0-dev libxshmfence-dev libxxf86vm-dev libexpat1-dev zlib1g-dev libzstd-dev libelf-dev curl ca-certificates xz-utils
+# Pilotes : virgl pour QEMU, softpipe (rendu logiciel sans LLVM), v3d (ARM).
+# GLX/EGL/GBM pour Xorg. Pas de Vulkan pour l'instant.
+meson_option=--buildtype=release
+meson_option=-Dplatforms=x11
+meson_option=-Dgallium-drivers=virgl,softpipe,v3d
+meson_option=-Dvulkan-drivers=
+meson_option=-Dllvm=disabled
+meson_option=-Dgallium-rusticl=false
+meson_option=-Dglx=dri
+meson_option=-Degl=enabled
+meson_option=-Dgbm=enabled
+meson_option=-Dgles1=disabled
+meson_option=-Dgles2=enabled
+meson_option=-Dshared-glapi=enabled
+meson_option=-Dgallium-va=disabled
+meson_option=-Dvideo-codecs=
+meson_option=-Dtools=[]
+meson_option=-Dlibunwind=disabled
+meson_option=-Dzstd=enabled

@@ -1,0 +1,2 @@
+exec=/etc/start-syslog
+respawn=yes

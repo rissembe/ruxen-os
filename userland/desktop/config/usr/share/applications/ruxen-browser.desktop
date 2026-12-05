@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Navigateur Ruxen
+Exec=/usr/bin/ruxen-browser %u
+Icon=/usr/share/ruxen/ruxen-browser.svg
+Terminal=false
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;

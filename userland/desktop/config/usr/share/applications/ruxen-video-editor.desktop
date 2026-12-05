@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Montage vidéo
+Comment=Créer un montage avec vos vidéos, photos, titres et musiques
+Exec=ruxen-video-editor %f
+Icon=ruxen-video-editor
+Categories=AudioVideo;Video;AudioVideoEditing;
+Terminal=false
+StartupNotify=true
+Keywords=Montage;Vidéo;Film;Musique;Titres;
+MimeType=application/x-ruxen-montage;image/jpeg;image/png;audio/mpeg;audio/ogg;audio/flac;audio/x-wav;video/mp4;video/webm;video/x-matroska;video/ogg;video/mpeg;video/quicktime;video/x-msvideo;video/x-ms-wmv;video/3gpp;video/mp2t;video/x-flv;

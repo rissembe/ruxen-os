@@ -1,0 +1,2 @@
+exec=/usr/bin/ruxen-admin trust apply
+oneshot=yes

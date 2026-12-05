@@ -1,0 +1,186 @@
+#!/bin/sh
+# Ruxen Temps — moteur utilisateur ; aucune configuration exécutée.
+set -eu
+umask 077
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+[ "$(id -u)" != 0 ] || fail 'Lancez Ruxen Temps avec votre compte personnel.'
+source_home=$(cd "$HOME" && pwd -P)
+case "$source_home" in /data/home/*) :;; *) [ "${RUXEN_TEMPS_TEST:-}" = 1 ] || fail 'Dossier personnel Ruxen requis.';; esac
+config="$source_home/.config/ruxen-temps"
+mkdir -p "$config"
+get() { [ ! -f "$config/$1" ] || cat "$config/$1"; }
+put() { printf '%s\n' "$2" > "$config/$1.new"; mv "$config/$1.new" "$config/$1"; }
+number() { case "$1" in ''|*[!0-9]*) return 1;; esac; }
+clean_path() { case "$1" in /*) :;; *) return 1;; esac; ! printf '%s' "$1" | LC_ALL=C grep -q '[[:cntrl:]]'; }
+# Veille utilisateur : aucun service root ni tâche planifiée supplémentaire.
+if [ "${1:-}" = watch ]; then
+ command -v flock >/dev/null 2>&1 || fail 'Le service de verrouillage est absent.'
+ exec 8> "$config/veille-verrou"
+ flock -n 8 || exit 0
+ trap 'exit 0' HUP INT TERM
+ while [ "$(get enabled)" = 1 ]; do
+  "$0" automatic >> "$config/journal" 2>&1 || :
+  sleep 300 8>&- & attente=$!; wait "$attente" || :
+ done
+fi
+# Verrou noyau sur Ruxen : libéré même après une coupure ou SIGKILL.
+# Le mode de test macOS utilise mkdir (flock n’y est pas fourni).
+lock="$config/verrou"
+if command -v flock >/dev/null 2>&1; then
+ exec 9> "$config/verrou-fichier"
+ flock -n 9 || fail 'Une opération est déjà en cours.'
+else
+ [ "${RUXEN_TEMPS_TEST:-}" = 1 ] || fail 'Le service de verrouillage est absent.'
+ mkdir "$lock" 2>/dev/null || fail 'Une opération est déjà en cours.'
+ trap 'rmdir "$lock" 2>/dev/null || :' EXIT
+fi
+trap 'exit 130' HUP INT TERM
+log() {
+ if [ -f "$config/journal" ] && [ "$(wc -c < "$config/journal")" -gt 1048576 ]; then tail -n 1000 "$config/journal" > "$config/journal.new"; mv "$config/journal.new" "$config/journal"; fi
+ printf '%s — %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$config/journal"; }
+volume() {
+ mount_root=$(findmnt -rn -T "$1" -o TARGET) || fail 'Le disque choisi est absent.'
+ case "$mount_root" in /|/data|/data/home*) fail 'Choisissez un disque externe monté.';; esac
+ uuid=$(findmnt -rn -T "$1" -o UUID)
+ [ -n "$uuid" ] || fail 'Ce disque ne fournit pas une identité stable.'
+ if [ "$2" = encrypted ]; then
+  dev=$(findmnt -rn -T "$1" -o SOURCE)
+  [ "$(lsblk -dnro TYPE "$dev" 2>/dev/null)" = crypt ] || fail 'Ouvrez d’abord le disque chiffré dans Disques.'
+ fi
+}
+load() {
+ mode=$(get mode); mode=${mode:-local}
+ quota=$(get quota); quota=${quota:-10}
+ number "$quota" && [ "$quota" -ge 1 ] && [ "$quota" -le 80 ] || fail 'Quota invalide.'
+ if [ "$mode" = local ]; then
+  base="/data/.ruxen-temps/$(id -u)"
+  [ "${RUXEN_TEMPS_TEST:-}" != 1 ] || base="$source_home/../versions"
+ else
+  target=$(get target); clean_path "$target" && [ -d "$target" ] || fail 'Rebranchez le disque de sauvegarde.'
+  volume "$target" "$mode"
+  [ "$uuid" = "$(get uuid)" ] || fail 'Le disque branché ne correspond pas au disque choisi.'
+  base="$target/.ruxen-temps-$(id -u)"
+ fi
+ [ -d "$base" ] || mkdir -p "$base" || fail 'Préparez le dossier de sauvegarde dans Paramètres.'
+ [ ! -L "$base" ] && [ "$(ls -nd "$base" | awk '{print $3}')" = "$(id -u)" ] || fail 'Dossier de sauvegarde non sûr.'
+ base=$(cd "$base" && pwd -P)
+ case "$base/" in "$source_home/"*) fail 'La sauvegarde doit être hors du dossier personnel.';; esac
+ chmod 700 "$base"
+}
+ids() {
+ for d in "$base"/*; do
+  [ -d "$d" ] && [ ! -L "$d" ] && [ -f "$d/termine" ] || continue
+  n=${d##*/}; number "$n" && printf '%s\n' "$n"
+ done | sort -n
+}
+valid_id() { number "$1" && [ -f "$base/$1/termine" ] && [ ! -L "$base/$1" ] || fail 'Version inconnue.'; }
+# Garde la plus récente de chaque heure/jour/semaine selon son âge.
+prune() {
+ now=$(date +%s)
+ ids | sort -rn | awk -v now="$now" '{ age=now-$1; if(age<86400) k="h" int($1/3600); else if(age<2678400) k="j" int($1/86400); else k="s" int(($1+259200)/604800); if(seen[k]++) print $1; }' > "$config/purge"
+ while IFS= read -r n; do rm -rf "$base/$n"; done < "$config/purge"
+ rm -f "$config/purge"
+}
+space() {
+ total=$(df -Pk "$base" | awk 'END {print $2}')
+ used=$(du -sk "$base" | awk '{print $1}')
+ free=$(df -Pk "$base" | awk 'END {print $4}')
+ limit=$((total*quota/100))
+ [ "$mode" != local ] || [ "$used" -lt "$limit" ] || return 1
+ [ "$free" -gt 16384 ]
+}
+make_room() {
+ while ! space; do
+  oldest=$(ids | head -n 1); newest=$(ids | tail -n 1)
+  [ -n "$oldest" ] && [ "$oldest" != "$newest" ] || fail 'Espace insuffisant. La dernière sauvegarde est conservée.'
+  rm -rf "$base/$oldest"; log 'Ancienne version supprimée pour libérer de la place.'
+ done
+}
+case "${1:-status}" in
+configure)
+ [ "$#" = 4 ] || fail 'Usage : configure local|external|encrypted dossier quota'
+ case "$2" in local|external|encrypted) :;; *) fail 'Destination inconnue.';; esac
+ number "$4" && [ "$4" -ge 1 ] && [ "$4" -le 80 ] || fail 'Choisissez un quota entre 1 et 80 %.'
+ uuid=
+ if [ "$2" != local ]; then
+  clean_path "$3" && [ -d "$3" ] || fail 'Dossier absent.'
+  target=$(cd "$3" && pwd -P); volume "$target" "$2"; put target "$target"
+ fi
+ put uuid "$uuid"; put quota "$4"; put mode "$2"; put last ''; log 'Destination de sauvegarde enregistrée.';;
+enable|disable)
+ if [ "$1" = enable ]; then
+  put enabled 1
+  # Les descripteurs du verrou courant ne doivent pas survivre dans la veille.
+  if [ "${RUXEN_TEMPS_TEST:-}" != 1 ]; then nohup "$0" watch </dev/null >/dev/null 2>&1 9>&- & fi
+ else put enabled 0; fi;;
+status)
+ printf 'enabled=%s\nmode=%s\nquota=%s\nlast=%s\n' "$(get enabled)" "$(get mode)" "$(get quota)" "$(get last)"
+ [ ! -f "$config/journal" ] || tail -n 8 "$config/journal";;
+automatic|snapshot)
+ if [ "$1" = automatic ]; then
+  [ "$(get enabled)" = 1 ] || exit 0
+  last=$(get last); last=${last:-0}; number "$last" || fail 'Date de sauvegarde invalide.'; now=$(date +%s)
+  [ $((now-last)) -ge 3600 ] || exit 0
+ fi
+ load
+ command -v rsync >/dev/null || fail 'Le moteur de sauvegarde est absent.'
+ # Aucune version incomplète n’est proposée ; elle est reconstruite sans toucher aux versions publiées.
+ for d in "$base"/.part-*; do [ ! -d "$d" ] || rm -rf "$d"; done
+ prune; make_room
+ n=$(date +%s); [ ! -e "$base/$n" ] || fail 'Une version existe déjà pour cette seconde.'
+ stage="$base/.part-$n"; mkdir "$stage"; mkdir "$stage/fichiers"
+ previous=$(ids | tail -n 1)
+ # Test des liens physiques : refuser FAT/exFAT plutôt que promettre des incréments.
+ : > "$stage/test"; ln "$stage/test" "$stage/test-lien" || fail 'Ce disque ne permet pas les versions rapides. Choisissez un disque compatible.'
+ rm "$stage/test" "$stage/test-lien"
+ set -- -a --checksum --safe-links --exclude=/.cache/ --exclude=/.local/share/Trash/ --exclude=/.config/ruxen-temps/ --exclude=/Library/Caches/
+ [ -z "$previous" ] || set -- "$@" "--link-dest=$base/$previous/fichiers"
+ log 'Sauvegarde en cours.'
+ while ! LC_ALL=C rsync "$@" "$source_home/" "$stage/fichiers/" > "$config/transfert" 2>&1; do
+  cat "$config/transfert" >> "$config/journal"
+  if grep -q 'No space left on device' "$config/transfert"; then
+   candidate=$(ids | while IFS= read -r old; do [ "$old" = "$previous" ] || { printf '%s\n' "$old"; break; }; done)
+   if [ -n "$candidate" ]; then
+    rm -rf "$base/$candidate"; log 'Ancienne version supprimée car le disque est plein.'; continue
+   fi
+  fi
+  log 'Sauvegarde interrompue. La dernière version reste disponible.'; fail 'Sauvegarde incomplète ; réessayez ou libérez de la place.'
+ done
+ rm -f "$config/transfert"
+ # Retirer des versions anciennes sans supprimer la dernière version validée.
+ while ! space; do
+  candidate=$(ids | while IFS= read -r old; do [ "$old" = "$previous" ] || { printf '%s\n' "$old"; break; }; done)
+  if [ -z "$candidate" ]; then
+   rm -rf "$stage"; fail 'La sauvegarde dépasse l’espace autorisé. La dernière version est conservée.'
+  fi
+  rm -rf "$base/$candidate"
+ done
+ : > "$stage/termine"; sync; mv "$stage" "$base/$n"; sync
+ put last "$n"; prune
+ log 'Sauvegarde terminée.'; printf 'Sauvegarde terminée.\n';;
+list) load; ids;;
+list-files|restore|compare)
+ load; valid_id "${2:-}"
+ rel=${3:-.}
+ case "$rel" in /*|..|../*|*/../*|*/..|*'
+'*) fail 'Chemin refusé.';; esac
+ # Refuser tout ancêtre symbolique dans le chemin sélectionné.
+ walk="$base/$2/fichiers"; rest="$rel"
+ while [ -n "$rest" ]; do
+  component=${rest%%/*}; [ "$component" != "$rest" ] && rest=${rest#*/} || rest=
+  walk="$walk/$component"; [ ! -L "$walk" ] || fail 'Un lien ne peut pas être restauré directement.'
+ done
+ item="$base/$2/fichiers/$rel"; [ -e "$item" ] || fail 'Ce fichier n’existait pas à cette date.'
+ case "$1" in
+ list-files) find "$item" -type f -print;;
+ compare) [ -f "$item" ] && [ -f "$source_home/$rel" ] || fail 'Choisissez un fichier.'; diff -u "$item" "$source_home/$rel" || [ "$?" = 1 ];;
+ restore)
+  # Copie nouvelle et indépendante ; jamais de lien physique vers une version.
+  dest="$source_home/Restauration-$2-$(date +%s)"
+  mkdir "$dest" || fail 'Une restauration existe déjà.'
+  cp -RPp "$item" "$dest/" || fail 'Restauration incomplète ; vérifiez l’espace disponible.'
+  log 'Une copie a été restaurée sans remplacer les fichiers actuels.'; printf 'Vos fichiers restaurés sont dans %s\n' "$dest";;
+ esac;;
+*) fail 'Commande de sauvegarde inconnue.';;
+esac

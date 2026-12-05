@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Machines virtuelles
+Comment=Créer et exécuter d’autres systèmes sur votre ordinateur
+Exec=/usr/bin/ruxen-run /usr/bin/ruxen-vms
+Icon=ruxen-vms
+Terminal=false
+Categories=System;Emulator;Utility;
+Keywords=vm;qemu;kvm;virtualisation;windows;linux;debian;ubuntu;
+StartupWMClass=ruxen-vms

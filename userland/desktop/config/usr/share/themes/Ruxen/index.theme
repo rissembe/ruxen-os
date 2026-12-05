@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=Ruxen
+Comment=Thème de Ruxen OS : surfaces claires chaudes, encre, accent ambre
+Encoding=UTF-8
+
+[X-GNOME-Metatheme]
+GtkTheme=Ruxen
+IconTheme=Adwaita
+ButtonLayout=icon:minimize,maximize,close

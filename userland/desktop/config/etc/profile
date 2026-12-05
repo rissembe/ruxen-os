@@ -1,0 +1,8 @@
+# Ruxen OS — environnement des shells de connexion (sh et bash).
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/data/apps/rpk/usr/bin
+if [ "$(id -u)" = 0 ]; then PS1='ruxen# '; else PS1='ruxen$ '; fi
+export PS1
+if [ -n "$BASH_VERSION" ]; then
+  [ -r /etc/bash.bashrc ] && . /etc/bash.bashrc
+  [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
+fi

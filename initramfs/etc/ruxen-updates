@@ -1,0 +1,30 @@
+#!/bin/sh
+# À installer sous /usr/bin/ruxen-update ; le moteur reste /etc/ruxen-update.
+set -eu
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+admin() { /usr/bin/ruxen-admin update "$@"; }
+case "${1:-}" in
+--status) admin status; exit;;
+--check) admin check; exit;;
+--install) admin download; admin apply; exit;;
+--yes|'') :;;
+*) echo 'Usage : sudo ruxen-update [--yes|--status]' >&2; exit 2;;
+esac
+status=$(admin status)
+if printf '%s\n' "$status" | grep -qx 'pending=1'; then
+ echo 'La mise à jour est installée. Redémarrez pour en profiter.'
+ if [ "${1:-}" = --yes ]; then admin reboot now; exit; fi
+ printf 'Redémarrer maintenant ? [o/N] '
+ IFS= read -r answer; case "$answer" in o|O|oui) admin reboot now;; esac
+ exit 0
+fi
+admin check
+status=$(admin status)
+current=$(printf '%s\n' "$status" | sed -n 's/^current=//p')
+available=$(printf '%s\n' "$status" | sed -n 's/^available=//p')
+[ -n "$available" ] && [ "$current" != "$available" ] || exit 0
+if [ "${1:-}" != --yes ]; then
+ printf 'Télécharger, installer et redémarrer maintenant ? [o/N] '
+ IFS= read -r answer; case "$answer" in o|O|oui) :;; *) exit 0;; esac
+fi
+admin download; admin apply; admin reboot now

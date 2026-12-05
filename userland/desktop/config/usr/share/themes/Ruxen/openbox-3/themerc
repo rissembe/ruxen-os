@@ -1,0 +1,78 @@
+# Ruxen OS — thème Openbox des applications externes (LibreOffice, VLC…).
+# Même identité que les barres de titre GTK de Ruxen : surface claire chaude,
+# texte encre, accent ambre. Boutons plats, sans relief.
+border.width: 1
+window.active.border.color: #d9d5cc
+window.inactive.border.color: #e4e1d9
+window.active.title.separator.color: #ebe8e1
+window.inactive.title.separator.color: #ebe8e1
+padding.width: 10
+padding.height: 7
+window.handle.width: 0
+window.client.padding.width: 0
+window.client.padding.height: 0
+window.active.client.color: #fbfaf7
+window.inactive.client.color: #fbfaf7
+
+window.active.title.bg: Solid Flat
+window.active.title.bg.color: #fbfaf7
+window.inactive.title.bg: Solid Flat
+window.inactive.title.bg.color: #f2f0eb
+window.active.label.bg: Parentrelative
+window.inactive.label.bg: Parentrelative
+window.active.label.text.color: #1d1f27
+window.inactive.label.text.color: #8a877f
+window.label.text.justify: left
+
+window.active.button.unpressed.bg: Parentrelative
+window.active.button.unpressed.image.color: #2b2d36
+window.active.button.hover.bg: Solid Flat
+window.active.button.hover.bg.color: #e7e4dd
+window.active.button.hover.image.color: #14161f
+window.active.button.pressed.bg: Solid Flat
+window.active.button.pressed.bg.color: #e39b2d
+window.active.button.pressed.image.color: #1b1406
+window.active.button.disabled.bg: Parentrelative
+window.active.button.disabled.image.color: #b9b5ac
+window.active.button.toggled.bg: Parentrelative
+window.active.button.toggled.image.color: #c97f12
+window.inactive.button.unpressed.bg: Parentrelative
+window.inactive.button.unpressed.image.color: #9a968d
+window.inactive.button.hover.bg: Solid Flat
+window.inactive.button.hover.bg.color: #e7e4dd
+window.inactive.button.hover.image.color: #14161f
+window.inactive.button.pressed.bg: Solid Flat
+window.inactive.button.pressed.bg.color: #e39b2d
+window.inactive.button.disabled.bg: Parentrelative
+window.inactive.button.disabled.image.color: #cfcbc2
+window.inactive.button.toggled.bg: Parentrelative
+window.inactive.button.toggled.image.color: #9a968d
+
+menu.border.width: 1
+menu.border.color: #e4e1d9
+menu.overlap: -4
+menu.title.bg: Solid Flat
+menu.title.bg.color: #fbfaf7
+menu.title.text.color: #8a877f
+menu.title.text.justify: left
+menu.items.bg: Solid Flat
+menu.items.bg.color: #fbfaf7
+menu.items.text.color: #1d1f27
+menu.items.disabled.text.color: #b9b5ac
+menu.items.active.bg: Solid Flat
+menu.items.active.bg.color: #fbefd9
+menu.items.active.text.color: #3d2a07
+menu.separator.color: #ebe8e1
+menu.separator.width: 1
+menu.separator.padding.width: 10
+menu.separator.padding.height: 4
+
+osd.border.width: 1
+osd.border.color: #e4e1d9
+osd.bg: Solid Flat
+osd.bg.color: #fbfaf7
+osd.label.text.color: #1d1f27
+osd.hilight.bg: Solid Flat
+osd.hilight.bg.color: #e39b2d
+osd.unhilight.bg: Solid Flat
+osd.unhilight.bg.color: #e4e1d9

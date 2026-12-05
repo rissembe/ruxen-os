@@ -1,0 +1,18 @@
+{
+  "name": "ruxen-navigateur",
+  "productName": "Navigateur Ruxen",
+  "version": "1.0.0",
+  "description": "Navigateur de Ruxen OS : interface Ruxen, moteur de rendu Chromium (Electron).",
+  "main": "main.js",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "dependencies": {
+    "@ghostery/adblocker": "2.20.3",
+    "@ghostery/adblocker-electron": "2.20.3",
+    "electron-chrome-extensions": "4.10.0",
+    "electron-chrome-web-store": "0.13.0"
+  },
+  "devDependencies": {
+    "electron": "45.2.3"
+  }
+}

@@ -1,0 +1,16 @@
+#!/bin/sh
+# i3lock garde le clavier et la souris ; PAM vérifie le mot de passe.
+# L'image (fond flouté, date, avatar, nom) est préparée par ruxen-desktop.
+# Au déverrouillage, ruxen-welcome (déjà prêt, invisible) joue l'animation.
+img="${XDG_RUNTIME_DIR:-/tmp}/ruxen-lock.png"
+if /usr/bin/ruxen-desktop --lock-image "$img" 2>/dev/null && [ -s "$img" ]; then
+    set -- --image="$img" --ignore-empty-password --pointer=default
+else
+    set -- --color=14161f
+fi
+/usr/bin/i3lock --nofork --show-failed-attempts "$@" &
+lock=$!
+if [ -x /usr/bin/ruxen-welcome ] && ! grep -qs '^welcome-animation=off' "$HOME/.config/ruxen/desktop.ini"; then
+    /usr/bin/ruxen-welcome --after "$lock" &
+fi
+wait "$lock"

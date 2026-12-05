@@ -1,0 +1,857 @@
+<title>Ruxen Installateur</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Concept : l'écran d'un système qu'on installe, posé sur une table de travail ; le logo est une rune R dont la jambe porte l'accent.
+   Couleurs : encre bleu-ardoise, givre, ambre de rune gravée, vert de validation. Types : Bricolage Grotesque (titres), IBM Plex Sans (texte), JetBrains Mono (journal). */
+:root {
+  --bg: #e9edef; --panel: #ffffff; --panel2: #f2f5f6; --line: #cfd8dc;
+  --fg: #0e1a22; --muted: #52646e; --accent: #b86a00; --accent-ink: #ffffff;
+  --ok: #1d7a4f; --warn: #a3361f; --screen: #0e1620; --screen-fg: #e6eef2; --screen-line: #263647; --screen-panel: #152230; --screen-muted: #8fa3b0; --screen-accent: #f0a93b;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0a1017; --panel: #101a24; --panel2: #152230; --line: #263647;
+  --fg: #e6eef2; --muted: #8fa3b0; --accent: #f0a93b; --accent-ink: #1a1203; --ok: #5fd39a; --warn: #ff8d73; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0a1017; --panel: #101a24; --panel2: #152230; --line: #263647;
+  --fg: #e6eef2; --muted: #8fa3b0; --accent: #f0a93b; --accent-ink: #1a1203; --ok: #5fd39a; --warn: #ff8d73; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font: 15px/1.55 var(--font-body); padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 1040px; margin: 0 auto; display: grid; gap: 28px; }
+header.top { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px 24px; }
+header.top h1 { font: 700 clamp(26px, 4vw, 38px)/1.05 var(--font-display); letter-spacing: -.01em; margin: 0; text-wrap: balance; }
+header.top p { margin: 6px 0 0; color: var(--muted); max-width: 56ch; }
+.tag { font: 500 12px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--line); padding: 4px 10px; border-radius: 999px; background: var(--panel); }
+
+/* ---- l'écran ---- */
+.screen { position: relative; background: var(--screen); color: var(--screen-fg); border-radius: 14px; border: 1px solid var(--screen-line);
+  box-shadow: 0 24px 60px -30px rgba(0,0,0,.55); overflow: hidden; display: grid; grid-template-columns: 230px minmax(0,1fr); min-height: 540px; }
+.rail { border-right: 1px solid var(--screen-line); padding: 24px 20px; display: flex; flex-direction: column; gap: 28px; background: rgba(255,255,255,.015); }
+.brand { display: flex; align-items: center; gap: 10px; font: 700 20px var(--font-display); letter-spacing: .01em; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.steps li { display: grid; grid-template-columns: 22px 1fr; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 8px; color: var(--screen-muted); font-size: 14px; }
+.steps li button.sb { all: unset; display: contents; cursor: default; }
+.steps li.done button.sb { cursor: pointer; }
+.steps li.done:hover { background: var(--screen-panel); }
+.steps li .dot { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--screen-line); display: grid; place-items: center; font: 500 11px var(--font-mono); }
+.steps li[aria-current="step"] { color: var(--screen-fg); background: var(--screen-panel); }
+.steps li[aria-current="step"] .dot { border-color: var(--screen-accent); color: var(--screen-accent); }
+.steps li.done .dot { background: var(--screen-accent); border-color: var(--screen-accent); color: #1a1203; }
+.steps li.done { color: var(--screen-fg); }
+.rail .foot { margin-top: auto; font: 400 12px/1.5 var(--font-mono); color: var(--screen-muted); }
+.main { display: flex; flex-direction: column; min-width: 0; }
+.main .body { padding: 32px 36px 12px; flex: 1; min-width: 0; }
+.main h2 { font: 700 clamp(24px, 3.2vw, 32px)/1.1 var(--font-display); margin: 0 0 6px; letter-spacing: -.01em; text-wrap: balance; }
+.main .lead { margin: 0 0 22px; color: var(--screen-muted); max-width: 58ch; }
+.mobile-step { display: none; font: 500 12px var(--font-mono); color: var(--screen-muted); letter-spacing: .06em; text-transform: uppercase; margin-bottom: 8px; }
+.actions { display: flex; justify-content: space-between; gap: 12px; padding: 16px 36px 26px; border-top: 1px solid var(--screen-line); }
+button { font: 600 14px var(--font-body); border-radius: 9px; padding: 10px 18px; cursor: pointer; border: 1px solid var(--screen-line); background: transparent; color: var(--screen-fg); }
+button:hover { border-color: var(--screen-muted); }
+button.primary { background: var(--screen-accent); border-color: var(--screen-accent); color: #1a1203; }
+button.primary:hover { filter: brightness(1.07); }
+button[disabled] { opacity: .45; cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--screen-accent); outline-offset: 2px; }
+
+.cards { display: grid; gap: 10px; }
+.card { display: grid; grid-template-columns: 22px 1fr auto; gap: 14px; align-items: center; padding: 14px 16px; border: 1px solid var(--screen-line); border-radius: 10px; background: var(--screen-panel); cursor: pointer; }
+.card input { accent-color: var(--screen-accent); width: 18px; height: 18px; margin: 0; }
+.card:has(input:checked) { border-color: var(--screen-accent); }
+.card b { font-weight: 600; } .card small { display: block; color: var(--screen-muted); }
+.card .meta { font: 400 12px var(--font-mono); color: var(--screen-muted); }
+.field { display: grid; gap: 6px; margin-bottom: 14px; max-width: 420px; }
+.field label { font-size: 13px; color: var(--screen-muted); }
+.field input[type=text], .field input[type=password] { font: 400 15px var(--font-body); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--screen-line); background: var(--screen-panel); color: var(--screen-fg); width: 100%; }
+.check { display: flex; gap: 10px; align-items: flex-start; max-width: 520px; color: var(--screen-muted); font-size: 14px; }
+.check input { accent-color: var(--screen-accent); margin-top: 3px; }
+.note { margin-top: 18px; padding: 10px 14px; border-left: 3px solid var(--screen-accent); background: var(--screen-panel); border-radius: 0 8px 8px 0; font-size: 13px; color: var(--screen-muted); max-width: 60ch; }
+
+.parts { display: flex; height: 46px; border-radius: 9px; overflow: hidden; border: 1px solid var(--screen-line); margin: 18px 0 8px; }
+.parts div { display: grid; place-items: center; font: 500 11px var(--font-mono); color: #0e1620; min-width: 0; padding: 0 6px; white-space: nowrap; overflow: hidden; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--screen-muted); }
+
+.bar { height: 10px; background: var(--screen-panel); border: 1px solid var(--screen-line); border-radius: 999px; overflow: hidden; }
+.bar > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--screen-accent), color-mix(in srgb, var(--screen-accent) 55%, white)); transition: width .35s ease; }
+.tasks { list-style: none; margin: 20px 0 0; padding: 0; display: grid; gap: 8px; }
+.tasks li { display: grid; grid-template-columns: 20px 1fr auto; gap: 12px; align-items: center; color: var(--screen-muted); font-size: 14px; }
+.tasks li .st { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--screen-line); display: grid; place-items: center; font-size: 11px; }
+.tasks li.run { color: var(--screen-fg); } .tasks li.run .st { border-color: var(--screen-accent); border-top-color: transparent; animation: spin .8s linear infinite; }
+.tasks li.ok { color: var(--screen-fg); } .tasks li.ok .st { background: #5fd39a; border-color: #5fd39a; color: #0e1620; }
+.tasks code { font: 400 12px var(--font-mono); color: var(--screen-muted); }
+.pct { font: 500 13px var(--font-mono); color: var(--screen-muted); display: flex; justify-content: space-between; margin-bottom: 8px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---- écran de démarrage ---- */
+.splash { position: absolute; inset: 0; background: var(--screen); display: grid; place-items: center; z-index: 5; transition: opacity .5s ease; }
+.splash.gone { opacity: 0; pointer-events: none; }
+.splash .inner { display: grid; justify-items: center; gap: 22px; width: min(340px, 80%); }
+.splash .word { font: 700 38px var(--font-display); letter-spacing: .18em; text-indent: .18em; }
+.splash .word small { display: block; font: 400 12px var(--font-mono); letter-spacing: .12em; color: var(--screen-muted); text-align: center; margin-top: 4px; }
+.splash .bar { width: 100%; height: 4px; }
+.splash .log { font: 400 12px var(--font-mono); color: var(--screen-muted); height: 18px; text-align: center; }
+.mark path { fill: none; stroke-width: 5; stroke-linejoin: miter; stroke-linecap: square; stroke-dasharray: 1; stroke-dashoffset: 0; }
+.mark .a { stroke: var(--screen-fg); } .mark .b { stroke: var(--screen-accent); }
+.draw .mark path { stroke-dashoffset: 1; animation: draw 1.1s cubic-bezier(.6,0,.2,1) forwards; }
+.draw .mark .b { animation-delay: .7s; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+
+
+/* ---- thème de l'écran (choisi dans le wizard) ---- */
+.screen.light { --screen: #f3f6f7; --screen-fg: #0e1a22; --screen-line: #cfd8dc; --screen-panel: #ffffff; --screen-muted: #52646e; box-shadow: 0 24px 60px -30px rgba(0,0,0,.35); }
+.screen.light .rail { background: rgba(0,0,0,.02); }
+.screen { --screen-accent: #f0a93b; }
+
+/* ---- wizard ---- */
+.pane { animation: in-fwd .38s cubic-bezier(.2,.7,.2,1) both; }
+.pane.back { animation-name: in-back; }
+@keyframes in-fwd { from { opacity: 0; transform: translateX(22px); } to { opacity: 1; transform: none; } }
+@keyframes in-back { from { opacity: 0; transform: translateX(-22px); } to { opacity: 1; transform: none; } }
+.row2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; max-width: 560px; }
+.field select, .field input[type=text].full { font: 400 15px var(--font-body); }
+.field select { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--screen-line); background: var(--screen-panel); color: var(--screen-fg); width: 100%; }
+.field input.bad { border-color: #ff8d73; }
+.hint { font-size: 12.5px; color: var(--screen-muted); min-height: 18px; }
+.hint.err { color: #ff8d73; } .screen.light .hint.err { color: #a3361f; }
+.strength { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; max-width: 420px; margin: -6px 0 6px; }
+.strength i { height: 4px; border-radius: 2px; background: var(--screen-line); }
+.strength i.on { background: var(--screen-accent); }
+.kbtest { font-family: var(--font-mono) !important; }
+.looks { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; max-width: 520px; margin-bottom: 20px; }
+.look { border: 1px solid var(--screen-line); border-radius: 10px; padding: 10px; cursor: pointer; background: var(--screen-panel); display: grid; gap: 8px; }
+.look:has(input:checked) { border-color: var(--screen-accent); }
+.look input { position: absolute; opacity: 0; pointer-events: none; }
+.look:has(input:focus-visible) { outline: 2px solid var(--screen-accent); outline-offset: 2px; }
+.look .pv { height: 54px; border-radius: 6px; border: 1px solid var(--screen-line); display: grid; place-items: center; }
+.look .pv.d { background: #0e1620; } .look .pv.l { background: #f3f6f7; }
+.look .pv span { width: 38%; height: 6px; border-radius: 3px; background: var(--screen-accent); }
+.look b { font-weight: 600; font-size: 14px; }
+.swatches { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.sw { position: relative; }
+.sw input { position: absolute; opacity: 0; pointer-events: none; }
+.sw span { display: block; width: 40px; height: 40px; border-radius: 50%; border: 2px solid transparent; outline: 1px solid var(--screen-line); outline-offset: 2px; cursor: pointer; }
+.sw input:checked + span { border-color: var(--screen-fg); outline-color: var(--screen-fg); }
+.sw input:focus-visible + span { outline: 2px solid var(--screen-accent); outline-offset: 3px; }
+.sum { display: grid; gap: 0; border: 1px solid var(--screen-line); border-radius: 10px; overflow: hidden; background: var(--screen-panel); max-width: 620px; }
+.sum div { display: grid; grid-template-columns: 150px 1fr auto; gap: 12px; align-items: center; padding: 11px 16px; border-bottom: 1px solid var(--screen-line); font-size: 14px; }
+.sum div:last-child { border-bottom: 0; }
+.sum dt { color: var(--screen-muted); } .sum dd { margin: 0; font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+.sum button { font-size: 12.5px; padding: 4px 10px; }
+.warnbox { margin-top: 14px; padding: 12px 14px; border: 1px solid #ff8d73; border-radius: 10px; font-size: 13.5px; max-width: 620px; background: color-mix(in srgb, #ff8d73 10%, transparent); }
+.cards.net .card[aria-disabled="true"], .extras .card[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.wifi-list, .updates { display: grid; gap: 8px; margin: 18px 0 0; padding: 0; border: 0; min-width: 0; }
+.wifi-list legend, .updates legend { font-weight: 600; padding: 0 0 8px; }
+.wifi-auth { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 14px; }
+.wifi-auth .field { flex: 1 1 220px; margin: 0; }
+.wifi-auth #wifi-status { width: 100%; color: #5fd39a; font-size: 13px; }
+.apps .included { cursor: default; }
+.reports { margin-top: 20px; padding-top: 10px; border-top: 1px solid var(--screen-line); }
+.reports p { margin: 7px 0; color: var(--screen-muted); font-size: 13px; }
+.reports pre, .log-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--font-mono); background: var(--screen-panel); border: 1px solid var(--screen-line); border-radius: 8px; padding: 12px; }
+.log-panel { width: min(560px,100%); text-align: left; }
+.log-panel h3 { font-size: 14px; }
+.log-panel pre { max-height: 170px; overflow: auto; }
+.saved-log { margin-top: 16px; }
+.saved-log textarea { display: block; width: 100%; min-height: 130px; margin-top: 8px; background: var(--screen-panel); color: var(--screen-fg); }
+.saved-log textarea[hidden] { display: none; }
+.app-heading { margin: 20px 0 8px; font: 600 16px var(--font-body); }
+.app-meta { display: grid; justify-items: end; gap: 3px; }
+.app-meta small { white-space: nowrap; }
+@media (max-width: 760px) { .app-meta { grid-column: 2; justify-items: start; } .extras .card .meta { display: block; grid-column: 2; } }
+.badge { font: 500 11px var(--font-mono); letter-spacing: .05em; text-transform: uppercase; border: 1px solid var(--screen-line); border-radius: 999px; padding: 2px 8px; color: var(--screen-muted); }
+@media (max-width: 760px) { .sum div { grid-template-columns: 1fr auto; } .sum dt { grid-column: 1 / -1; } }
+@media (prefers-reduced-motion: reduce) { .pane { animation: none; } }
+
+
+/* ---- v3 : fenêtre, écran de langue, étapes verticales, disques ---- */
+.screen { grid-template-rows: auto 1fr; }
+.chrome { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 44px; padding: 0 14px 0 16px; border-bottom: 1px solid var(--screen-line); background: color-mix(in srgb, var(--screen-fg) 3%, var(--screen)); font-size: 13.5px; }
+.chrome .l { display: flex; align-items: center; gap: 8px; font: 600 14px var(--font-display); }
+.chrome .t { color: var(--screen-muted); }
+.chrome .w { display: flex; gap: 6px; justify-self: end; color: var(--screen-muted); }
+.chrome .w span { width: 28px; height: 24px; display: grid; place-items: center; font-size: 14px; border-radius: 6px; }
+.screen.langview { grid-template-columns: 1fr; } .screen.langview .rail { display: none; }
+.steps { gap: 0; } .steps li { position: relative; height: 40px; }
+.steps li::after { content: ""; position: absolute; left: 18px; top: 30px; bottom: -6px; width: 2px; background: var(--screen-line); }
+.steps li:last-child::after { display: none; } .steps li.done::after { background: var(--screen-accent); }
+.steps li[aria-current="step"] { background: color-mix(in srgb, var(--screen-accent) 14%, transparent); }
+.steps li .dot { background: var(--screen); position: relative; z-index: 1; }
+.steps li.done .dot { background: var(--screen-accent); }
+
+.langpane { display: grid; justify-items: center; align-content: start; gap: 14px; padding: 26px 20px 22px; }
+.langpane .hello { font: 700 clamp(30px, 5vw, 46px)/1.1 var(--font-display); letter-spacing: -.015em; height: 1.2em; margin: 6px 0 0; text-align: center; transition: opacity .35s ease; }
+.langpane .hello.off { opacity: 0; }
+.langpane .sub { color: var(--screen-muted); margin: 0 0 4px; text-align: center; }
+.langbox { width: min(460px, 100%); display: grid; gap: 10px; }
+.langbox input[type=search] { font: 400 15px var(--font-body); padding: 11px 14px 11px 38px; border-radius: 10px; border: 1px solid var(--screen-line); background: var(--screen-panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238fa3b0' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-3.5-3.5'/%3E%3C/svg%3E") no-repeat 13px center; color: var(--screen-fg); width: 100%; }
+.langlist { position: relative; list-style: none; margin: 0; padding: 4px; height: min(330px, 46vh); overflow-y: auto; border: 1px solid var(--screen-line); border-radius: 12px; background: var(--screen-panel); scrollbar-width: thin; }
+.langlist li { margin: 0; }
+.langlist button { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; width: 100%; padding: 10px 14px; border-radius: 8px; cursor: pointer; color: var(--screen-fg); }
+.langlist button:hover, .langlist button:focus-visible { background: color-mix(in srgb, var(--screen-accent) 16%, transparent); }
+.langlist button:focus-visible { outline: 2px solid var(--screen-accent); outline-offset: -2px; }
+.langlist button.cur { background: color-mix(in srgb, var(--screen-accent) 22%, transparent); }
+.langlist .n { font-size: 16px; font-weight: 500; } .langlist .e { font-size: 12.5px; color: var(--screen-muted); }
+.langlist .none { padding: 18px; color: var(--screen-muted); text-align: center; font-size: 14px; }
+.langfoot { font-size: 12.5px; color: var(--screen-muted); text-align: center; max-width: 46ch; }
+
+.disks { display: grid; border: 1px solid var(--screen-line); border-radius: 12px; overflow: hidden; background: var(--screen-panel); }
+.disk { display: grid; grid-template-columns: 22px 54px minmax(0,1.1fr) minmax(0,1fr) auto; gap: 14px; align-items: center; padding: 13px 16px; border-bottom: 1px solid var(--screen-line); cursor: pointer; }
+.disk:last-child { border-bottom: 0; }
+.disk:has(input:checked) { background: color-mix(in srgb, var(--screen-accent) 13%, transparent); }
+.disk input { accent-color: var(--screen-accent); width: 18px; height: 18px; margin: 0; }
+.disk .ic { width: 46px; height: 34px; border: 1.8px solid var(--screen-fg); border-radius: 7px; display: grid; place-items: center; font: 700 10px var(--font-mono); letter-spacing: .04em; }
+.disk b { font-weight: 600; } .disk small { display: block; color: var(--screen-muted); }
+.disk .use { height: 8px; border-radius: 999px; background: var(--screen-line); overflow: hidden; } .disk .use i { display: block; height: 100%; background: var(--screen-accent); }
+.disk .free { font-size: 13px; color: var(--screen-muted); white-space: nowrap; }
+.opts { display: grid; gap: 10px; margin: 18px 0 4px; } .opts h3 { margin: 0 0 2px; font: 600 16px var(--font-body); }
+.opts .check { max-width: none; } .opts .check.off { opacity: .55; }
+@media (max-width: 760px) { .disk { grid-template-columns: 22px 46px minmax(0,1fr); } .disk .use, .disk .free { display: none; } .chrome .t { display: none; } .chrome { grid-template-columns: 1fr auto; } }
+
+.install { display: grid; justify-items: center; text-align: center; gap: 6px; padding-top: 8px; }
+.install .mark { width: 74px; height: 74px; } .install .mark path { stroke-dashoffset: 0; }
+.install h2 { margin-top: 12px; } .install .lead { margin-bottom: 16px; }
+.big { width: min(560px, 100%); display: grid; grid-template-columns: 1fr auto; gap: 14px; align-items: center; }
+.big .pc { font: 600 20px var(--font-display); min-width: 3.4ch; text-align: right; }
+.cur-task { display: flex; align-items: center; gap: 10px; margin-top: 14px; color: var(--screen-muted); }
+.cur-task .sp { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--screen-accent); border-top-color: transparent; animation: spin .8s linear infinite; }
+.cur-task.fin .sp { animation: none; border-color: #5fd39a; background: #5fd39a; }
+.linkbtn { all: unset; cursor: pointer; margin-top: 16px; font-size: 13px; color: var(--screen-muted); text-decoration: underline; text-underline-offset: 3px; }
+.linkbtn:focus-visible { outline: 2px solid var(--screen-accent); outline-offset: 3px; }
+.install .tasks { width: min(560px, 100%); text-align: left; }
+@media (prefers-reduced-motion: reduce) { .cur-task .sp { animation: none; } .langpane .hello { transition: none; } }
+
+/* ---- écran de démarrage ---- */
+    .rx-splash { --rx-ink: #e6eef2; --rx-muted: #8fa3b0; --rx-amber: #f0a93b; position: relative; display: grid; place-items: center; isolation: isolate; width: 100%; min-height: 100vh; min-height: 100dvh; overflow: hidden; background: #0e1620; color: var(--rx-ink); font-family: 'Bricolage Grotesque', system-ui, sans-serif; box-sizing: border-box; }
+    .rx-splash *, .rx-splash *::before, .rx-splash *::after { box-sizing: border-box; }
+    .rx-splash::before { content: ''; position: absolute; inset: -30%; z-index: -2; background: radial-gradient(ellipse 38% 35% at 48% 48%, #152230 0%, #0e1620 78%); opacity: .9; animation: rx-ambient 15s ease-in-out infinite alternate; }
+    .rx-splash::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: .13; background-image: radial-gradient(#8fa3b0 0.45px, transparent 0.6px); background-size: 37px 43px; mask-image: linear-gradient(transparent, #000 40%, transparent); }
+    .rx-splash__center { display: flex; flex-direction: column; align-items: center; width: min(84vw, 500px); transform: translateY(-1.5vh); text-align: center; }
+    .rx-splash__mark { width: clamp(112px, 17vw, 168px); height: auto; overflow: visible; filter: drop-shadow(0 0 19px rgba(230,238,242,.06)); }
+    .rx-splash__stroke, .rx-splash__amber { fill: none; stroke-width: 5; stroke-linejoin: miter; stroke-linecap: square; }
+    .rx-splash__stroke { stroke: var(--rx-ink); }
+    .rx-splash__brush { fill: var(--rx-ink); }
+    .rx-splash__leg-brush { fill: url(#rx-leg-gradient); }
+    .rx-splash__amber { stroke: url(#rx-leg-gradient); }
+    .rx-splash__pen { fill: var(--rx-ink); opacity: 0; filter: url(#rx-tip-blur); }
+    .rx-splash__birth { fill: var(--rx-amber); opacity: 0; filter: url(#rx-tip-blur); }
+    .rx-splash__word { display: flex; justify-content: center; margin-top: 25px; padding-left: .14em; font-size: clamp(39px, 7.5vw, 64px); font-weight: 700; line-height: 1; letter-spacing: .14em; }
+    .rx-splash__letter { display: inline-block; opacity: 0; transform: translateY(14px); }
+    .rx-splash__subtitle { margin: 16px 0 0; color: var(--rx-muted); font: 400 clamp(10px, 2.2vw, 12px)/1.6 'JetBrains Mono', ui-monospace, monospace; letter-spacing: .1em; opacity: 0; }
+    .rx-splash__rule { width: min(220px, 65vw); height: 1px; margin-top: 43px; background: rgba(143,163,176,.17); opacity: 0; overflow: hidden; }
+    .rx-splash__progress { display: block; width: 100%; height: 100%; background: linear-gradient(90deg, #8fa3b0, #e6eef2 66%, #f0a93b); transform: scaleX(0); transform-origin: left; }
+    .rx-splash__replay { position: absolute; right: clamp(20px, 4vw, 52px); bottom: clamp(20px, 4vw, 42px); padding: 10px 3px; border: 0; border-bottom: 1px solid rgba(143,163,176,.45); background: transparent; color: var(--rx-muted); font: 400 11px 'JetBrains Mono', ui-monospace, monospace; letter-spacing: .05em; cursor: pointer; transition: color .25s, border-color .25s; }
+    .rx-splash__replay:hover, .rx-splash__replay:focus-visible { color: var(--rx-ink); border-color: var(--rx-ink); }
+    .rx-splash__replay:focus-visible { outline: 2px solid var(--rx-amber); outline-offset: 5px; }
+    .rx-splash.is-playing .rx-splash__mark { animation: rx-breathe 3s ease-in-out 3.7s infinite alternate; }
+    .rx-splash.is-playing .rx-splash__letter { animation: rx-letter .75s cubic-bezier(.18,.7,.2,1) both; animation-delay: calc(4.18s + var(--rx-i) * .16s); }
+    .rx-splash.is-playing .rx-splash__word { animation: rx-spacing 1.5s cubic-bezier(.2,.7,.2,1) 4.2s both; }
+    .rx-splash.is-playing .rx-splash__subtitle { animation: rx-fade .85s ease-out 4.95s both; }
+    .rx-splash.is-playing .rx-splash__rule { animation: rx-fade .6s ease-out 5.35s both; }
+    .rx-splash.is-playing .rx-splash__progress { animation: rx-load 1.25s cubic-bezier(.35,0,.18,1) 5.35s both; }
+    .rx-splash.is-complete .rx-splash__letter, .rx-splash.is-complete .rx-splash__subtitle, .rx-splash.is-complete .rx-splash__rule { opacity: 1; transform: none; }
+    .rx-splash.is-complete .rx-splash__progress { transform: scaleX(1); }
+    @keyframes rx-ambient { from { transform: translate(-3%, 2%) scale(1); } to { transform: translate(4%, -3%) scale(1.1); } }
+    @keyframes rx-breathe { from { filter: drop-shadow(0 0 10px rgba(230,238,242,.04)); } to { filter: drop-shadow(0 0 20px rgba(230,238,242,.16)); } }
+    @keyframes rx-letter { to { opacity: 1; transform: translateY(0); } }
+    @keyframes rx-spacing { from { letter-spacing: .32em; } to { letter-spacing: .14em; } }
+    @keyframes rx-fade { to { opacity: 1; } }
+    @keyframes rx-load { to { transform: scaleX(1); } }
+    @media (prefers-reduced-motion: reduce) {
+      .rx-splash::before, .rx-splash.is-playing .rx-splash__mark, .rx-splash.is-playing .rx-splash__stroke, .rx-splash.is-playing .rx-splash__letter, .rx-splash.is-playing .rx-splash__word, .rx-splash.is-playing .rx-splash__subtitle, .rx-splash.is-playing .rx-splash__rule, .rx-splash.is-playing .rx-splash__progress { animation: none; }
+      .rx-splash__letter, .rx-splash__subtitle, .rx-splash__rule { opacity: 1; transform: none; }
+      .rx-splash__progress { transform: scaleX(1); }
+    }
+
+.splash { background: transparent; } .splash .rx-splash { position: absolute; inset: 0; min-height: 0; width: 100%; height: 100%; }
+.splash { cursor: pointer; }
+/* ---- avancement du projet ---- */
+.progress h2 { font: 700 22px var(--font-display); margin: 0 0 4px; }
+.progress > p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
+.phases { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.phase { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 10px; align-content: start; }
+.phase .n { font: 500 12px var(--font-mono); color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+.phase h3 { margin: 0; font: 600 16px/1.25 var(--font-body); }
+.phase .track { height: 6px; background: var(--panel2); border-radius: 999px; overflow: hidden; }
+.phase .track i { display: block; height: 100%; background: var(--accent); }
+.phase.done .track i { background: var(--ok); }
+.phase .cnt { font: 500 12px var(--font-mono); color: var(--muted); display: flex; justify-content: space-between; }
+.phase ul { margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); display: grid; gap: 3px; }
+.phase li::before { content: "·"; margin-right: 8px; } .phase li.y { color: var(--fg); } .phase li.y::before { content: "✓"; color: var(--ok); }
+.small { font-size: 13px; color: var(--muted); }
+
+@media (max-width: 760px) {
+  .screen { grid-template-columns: 1fr; min-height: 0; }
+  .rail { flex-direction: row; align-items: center; padding: 14px 18px; border-right: 0; border-bottom: 1px solid var(--screen-line); }
+  .steps, .rail .foot { display: none; }
+  .mobile-step { display: block; }
+  .main .body { padding: 22px 18px 8px; } .actions { padding: 14px 18px 20px; }
+  .card { grid-template-columns: 22px 1fr; } .card .meta { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .draw .mark path { animation: none; stroke-dashoffset: 0; } .bar > i, .splash { transition: none; } .tasks li.run .st { animation: none; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Ruxen OS, première maquette de l'interface</h1>
+      <p>Logo, écran de démarrage et assistant d'installation en dix écrans, avec un écran de langue en une seule colonne. Tout est une simulation : rien n'est écrit sur un disque. Les étapes d'installation reprennent ce que le système fait déjà sous QEMU et UTM.</p>
+    </div>
+    <span class="tag">Maquette n°3 · à itérer</span>
+  </header>
+
+  <section class="screen" id="screen" aria-label="Maquette de l'installateur Ruxen OS">
+    <div class="splash" id="splash" title="Cliquer pour passer">
+      <div class="rx-splash" aria-label="Démarrage de Ruxen OS">
+    <div class="rx-splash__center">
+      <svg class="rx-splash__mark" viewBox="0 0 64 64" role="img" aria-label="Logo Ruxen, lettre R" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="rx-leg-gradient" x1="32" y1="37" x2="51" y2="56" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#e6eef2"/><stop offset=".38" stop-color="#e7e4d9"/><stop offset="1" stop-color="#f0a93b"/></linearGradient>
+          <filter id="rx-tip-blur" x="-250%" y="-250%" width="600%" height="600%"><feGaussianBlur stdDeviation="4.1"/></filter>
+        </defs>
+        <path class="rx-splash__brush" d=""/>
+        <path class="rx-splash__stroke" d="M17 56V8h15c9.5 0 15 5.3 15 14.5S41.5 37 32 37H17"/>
+        <path class="rx-splash__leg-brush" d=""/>
+        <path class="rx-splash__amber" d="M32 37c5.5 1.5 12 8.5 19 19"/>
+        <circle class="rx-splash__pen" r="6" cx="17" cy="56"/>
+        <circle class="rx-splash__birth" r="7" cx="32" cy="37"/>
+      </svg>
+      <div class="rx-splash__word" aria-label="RUXEN"><span class="rx-splash__letter" style="--rx-i:0" aria-hidden="true">R</span><span class="rx-splash__letter" style="--rx-i:1" aria-hidden="true">U</span><span class="rx-splash__letter" style="--rx-i:2" aria-hidden="true">X</span><span class="rx-splash__letter" style="--rx-i:3" aria-hidden="true">E</span><span class="rx-splash__letter" style="--rx-i:4" aria-hidden="true">N</span></div>
+      <div class="rx-splash__rule" aria-hidden="true"><span class="rx-splash__progress"></span></div>
+    </div>
+  </div>
+    </div>
+    <div class="chrome"><div class="l"><span id="chromeLogo"></span>Ruxen</div><div class="t" id="chromeTitle">Ruxen OS · Installation</div><div class="w" aria-hidden="true"><span>–</span><span>✕</span></div></div>
+    <aside class="rail">
+      <ol class="steps" id="steps"></ol>
+      <div class="foot">Maquette<br>aucune écriture disque</div>
+    </aside>
+    <div class="main">
+      <div class="body" id="body"></div>
+      <div class="actions"><button id="back">Retour</button><button class="primary" id="next">Continuer</button></div>
+    </div>
+  </section>
+
+  <section class="progress">
+    <h2>Avancement du projet</h2>
+    <p>D'après PLAN.md au 20 novembre 2026.</p>
+    <div class="phases" id="phases"></div>
+    <p class="small" style="margin-top:14px">L'installateur réel arrive en phase 5. L'interface graphique (compositeur Wayland, terminal) est la phase 3 ; cette maquette sert à choisir l'identité avant de coder.</p>
+  </section>
+</div>
+
+<script>
+
+    (function () {
+      'use strict';
+      var host = null, frame = 0, finishTimer = 0, callback = null;
+      var DURATION = 6500, DRAW_DELAY = 0, DRAW_END = 4200;
+      // Variante C. Pour essayer A ou B, remplacer uniquement cet objet.
+      // A : body M17 56V8h16a14.5 14.5 0 0 1 0 29H17, leg M31 37l20 19.
+      // B : même corps que C, leg M32 37l19 19.
+      var LOGO = { body: 'M17 56V8h15c9.5 0 15 5.3 15 14.5S41.5 37 32 37H17',
+        leg: 'M32 37c5.5 1.5 12 8.5 19 19', legStart: [32, 37], legEnd: [51, 56] };
+      var motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+      function parts() {
+        return { path: host.querySelector('.rx-splash__stroke'), leg: host.querySelector('.rx-splash__amber'), brush: host.querySelector('.rx-splash__brush'), legBrush: host.querySelector('.rx-splash__leg-brush'), pen: host.querySelector('.rx-splash__pen'), birth: host.querySelector('.rx-splash__birth') };
+      }
+      function clamp(x) { return Math.max(0, Math.min(1, x)); }
+      function ease(x) { x = clamp(x); return x * x * (3 - 2 * x); }
+      function mix(a, b, t) { return a + (b - a) * t; }
+      function fmt(x) { return x.toFixed(3); }
+      function stop() {
+        cancelAnimationFrame(frame); clearTimeout(finishTimer);
+        frame = 0; finishTimer = 0; callback = null;
+        if (host) host.classList.remove('is-playing');
+      }
+      function settled(p) {
+        p.path.setAttribute('d', LOGO.body); p.leg.setAttribute('d', LOGO.leg);
+        p.path.style.strokeDasharray = p.path.getTotalLength();
+        p.leg.style.strokeDasharray = p.leg.getTotalLength();
+        p.path.style.strokeDashoffset = p.leg.style.strokeDashoffset = 0;
+        p.path.style.strokeWidth = p.leg.style.strokeWidth = 5.25;
+        p.path.style.opacity = p.leg.style.opacity = 1;
+        p.brush.setAttribute('d', ''); p.legBrush.setAttribute('d', '');
+        p.pen.style.opacity = p.birth.style.opacity = 0;
+      }
+      function mount(el) {
+        if (!el || !el.classList.contains('rx-splash')) throw new TypeError('RuxenSplash.mount attend un élément .rx-splash');
+        stop(); host = el;
+        var gradient = host.querySelector('#rx-leg-gradient');
+        gradient.setAttribute('x1', LOGO.legStart[0]); gradient.setAttribute('y1', LOGO.legStart[1]);
+        gradient.setAttribute('x2', LOGO.legEnd[0]); gradient.setAttribute('y2', LOGO.legEnd[1]);
+        settled(parts()); host.classList.add('is-complete');
+        return window.RuxenSplash;
+      }
+      // Tige 0–1100, sommet 1100–1450, boucle continue 1450–2750,
+      // base 2750–3150, déplacement 3150–3400, jambe 3400–4000 ms.
+      function progressAt(ms) {
+        if (ms < 1100) return .445 * ease(ms / 1100);
+        if (ms < 1450) return .445 + .14 * ease((ms - 1100) / 350);
+        if (ms < 2750) {
+          var u = clamp((ms - 1450) / 1300);
+          return .585 + .275 * (u + .08 * Math.sin(Math.PI * u));
+        }
+        return .86 + .14 * ease((ms - 2750) / 400);
+      }
+      // Coin haut-gauche arrondi ~3.5 unités au début ; courbe manuscrite
+      // décalée de 0.6 à 1.2 unité, puis retour au corps exact.
+      function mainShape(k) {
+        function v(a,b) { return fmt(mix(a,b,k)); }
+        return 'M17 56 C' + v(18.15,17) + ' 43 ' + v(15.8,17) + ' 20 ' + v(17.2,17) + ' ' + v(11.5,8) +
+          ' C' + v(17.2,17) + ' ' + v(9.4,8) + ' ' + v(18.5,17) + ' 8 ' + v(20.5,17) + ' 8' +
+          ' C' + v(25.2,22) + ' ' + v(7.1,8) + ' ' + v(29,27) + ' ' + v(8.7,8) + ' 32 8' +
+          ' C' + v(42.1,41.5) + ' ' + v(7.7,8) + ' ' + v(47.6,47) + ' ' + v(13.9,13.3) + ' 47 22.5' +
+          ' S' + v(41.1,41.5) + ' ' + v(37.7,37) + ' 32 37' +
+          ' C' + v(27,27) + ' ' + v(38,37) + ' ' + v(22,22) + ' ' + v(36.4,37) + ' 17 37';
+      }
+      function legShape(k) {
+        function v(a,b) { return fmt(mix(a,b,k)); }
+        return 'M32 37 C' + v(37.9,37.5) + ' ' + v(38.1,38.5) + ' ' + v(44.2,44) + ' ' + v(46.4,45.5) + ' 51 56';
+      }
+      // Polygone fermé construit autour de l'axe : la pression varie le long de l'encre déjà posée.
+      function inkShape(path, visibleLength, pressure, startWidth) {
+        if (visibleLength < .35) return '';
+        var left = [], right = [], samples = Math.max(3, Math.ceil(visibleLength / .7));
+        for (var i = 0; i <= samples; i++) {
+          var d = visibleLength * i / samples;
+          var pt = path.getPointAtLength(d);
+          var before = path.getPointAtLength(Math.max(0,d-.18));
+          var after = path.getPointAtLength(Math.min(path.getTotalLength(),d+.18));
+          var dx = after.x-before.x, dy = after.y-before.y, norm = Math.hypot(dx,dy) || 1;
+          var width = pressure(d / path.getTotalLength());
+          width = mix(startWidth, width, ease(d / 2.2));
+          width *= 1 - .63 * ease((d - visibleLength + 2.4) / 2.4);
+          left.push(fmt(pt.x - dy/norm*width/2) + ' ' + fmt(pt.y + dx/norm*width/2));
+          right.push(fmt(pt.x + dy/norm*width/2) + ' ' + fmt(pt.y - dx/norm*width/2));
+        }
+        return 'M' + left.join('L') + 'L' + right.reverse().join('L') + 'Z';
+      }
+      function legProgressAt(ms) {
+        var u = clamp((ms - 3400) / 600);
+        // Élan fort au premier tiers, freinage jusqu'au point final.
+        return 1 - Math.pow(1 - ease(u), 1.65);
+      }
+      function tipAt(ms, path, leg, mainLength, legLength) {
+        if (ms <= 3150) return path.getPointAtLength(mainLength * progressAt(ms));
+        if (ms < 3400) {
+          var travel = ease((ms - 3150) / 250);
+          return { x: mix(17, LOGO.legStart[0], travel), y: 37 - .6 * Math.sin(Math.PI * travel) };
+        }
+        return leg.getPointAtLength(legLength * legProgressAt(ms));
+      }
+      // seek est déterministe et n'emploie ni timer ni état de la frame précédente.
+      function seek(ms) {
+        if (!host) throw new Error('Appelez RuxenSplash.mount(el) avant seek(ms)');
+        ms = Math.max(0, Math.min(DRAW_END, Number(ms) || 0));
+        var p = parts();
+        if (ms >= DRAW_END) { settled(p); return window.RuxenSplash; }
+        var straighten = ease((ms - 3400) / 800);
+        p.path.setAttribute('d', mainShape(straighten));
+        p.leg.setAttribute('d', legShape(straighten));
+        var mainLength = p.path.getTotalLength(), legLength = p.leg.getTotalLength();
+        var mainProgress = clamp(progressAt(ms));
+        var legProgress = legProgressAt(ms);
+        var mainVisible = mainLength * mainProgress, legVisible = legLength * legProgress;
+        p.path.style.strokeDasharray = mainLength; p.path.style.strokeDashoffset = mainLength - mainVisible;
+        p.leg.style.strokeDasharray = legLength; p.leg.style.strokeDashoffset = legLength - legVisible;
+        p.path.style.strokeWidth = p.leg.style.strokeWidth = 5.25;
+        p.path.style.opacity = fmt(clamp((straighten-0.2)/0.5));
+        p.leg.style.opacity = fmt(ease((ms - 3930) / 270));
+        var corner = Math.exp(-Math.pow((ms-1100)/130,2));
+        p.brush.setAttribute('d', inkShape(p.path, mainVisible, function (u) {
+          var stem = 2.5 + 4 * ease(u / .25);
+          return mix(stem, 4.5, ease((u-.28)/.16)) + 1.2*corner;
+        },2.5));
+        p.brush.style.opacity = fmt(1-clamp((straighten-0.7)/0.3));
+        p.legBrush.setAttribute('d', inkShape(p.leg, legVisible, function (u) { return 2.4 + 3.4*ease(u/.3); },1.7));
+        p.legBrush.style.opacity = fmt(1-clamp((ease((ms-3930)/270)-0.6)/0.4));
+        var point = tipAt(ms,p.path,p.leg,mainLength,legLength);
+        var delayed = tipAt(Math.max(0,ms-70),p.path,p.leg,mainLength,legLength);
+        p.pen.setAttribute('cx',fmt(mix(point.x,delayed.x,.58)));
+        p.pen.setAttribute('cy',fmt(mix(point.y,delayed.y,.58)));
+        p.pen.style.fill = ms >= 3400 ? 'var(--rx-amber)' : 'var(--rx-ink)';
+        p.pen.style.opacity = fmt(.7*ease(ms/130)*(1-ease((ms-4000)/240)));
+        // Lueur neutre pendant le déplacement ; ambre uniquement au départ de la jambe.
+        var birth = .38*(ease((ms-3220)/180)-ease((ms-3500)/230));
+        var landing = .55*(ease((ms-3980)/70)-ease((ms-4060)/140));
+        p.birth.style.fill = ms >= 3400 ? 'var(--rx-amber)' : 'var(--rx-ink)';
+        p.birth.style.opacity = fmt(Math.max(0,birth+landing));
+        p.birth.setAttribute('cx',ms < 3980 ? LOGO.legStart[0] : LOGO.legEnd[0]);
+        p.birth.setAttribute('cy',ms < 3980 ? LOGO.legStart[1] : LOGO.legEnd[1]);
+        return window.RuxenSplash;
+      }
+      function play(onDone) {
+        if (!host) throw new Error('Appelez RuxenSplash.mount(el) avant play()');
+        stop(); callback = typeof onDone === 'function' ? onDone : null;
+        if (motion.matches) {
+          settled(parts()); host.classList.add('is-complete');
+          finishTimer = setTimeout(function () { finishTimer = 0; var done = callback; callback = null; if (done) done(); }, 0);
+          return;
+        }
+        host.classList.remove('is-complete'); seek(0);
+        void host.offsetWidth; host.classList.add('is-playing');
+        var started = performance.now();
+        function tick(now) {
+          var ms = now - started - DRAW_DELAY;
+          seek(ms);
+          if (ms < DRAW_END) frame = requestAnimationFrame(tick);
+          else frame = 0;
+        }
+        frame = requestAnimationFrame(tick);
+        finishTimer = setTimeout(function () {
+          finishTimer = 0; settled(parts());
+          host.classList.remove('is-playing'); host.classList.add('is-complete');
+          var done = callback; callback = null; if (done) done();
+        }, DURATION);
+      }
+      window.RuxenSplash = { mount: mount, play: play, stop: stop, seek: seek, geometry: LOGO };
+    })();
+  </script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var ORDER = ["lang", "kbd", "net", "disk", "account", "apps", "look", "summary", "install", "done"];
+  var S = { lang: "fr", kbd: "fr", tz: "Europe/Paris", net: "eth", wifi: "", wifiPassword: "", wifiConnected: false, extras: { gimp: false, thunderbird: false, inkscape: false, audacity: false, flatpak: false, proprietary: false }, updates: "auto", disk: "ssd", erase: false, user: "ruxen", host: "ruxen", pw: "", pw2: "", dev: false, theme: "dark", accent: "amber", details: false, reports: false };
+  var step = 0, timer = null, goingBack = false, helloTimer = null, installLog = [];
+
+  var ACC = { dark: { amber: "#f0a93b", frost: "#6fd3e8", moss: "#9bdc6a", coral: "#ff8d73" }, light: { amber: "#c47a0a", frost: "#1c8fa8", moss: "#3c8f2c", coral: "#c4472d" } };
+  var TASKS = [["gpt", "/dev/vda", 700], ["esp", "/dev/vda1", 800], ["root", "/dev/vda2", 1100], ["data", "/dev/vda3 → /data", 900], ["copy", "Image · /init · /bin", 1500], ["grub", "BOOTAA64.EFI", 800], ["acc", "/etc/shadow", 600]];
+  var WIFI = [{ name: "Ruxen-Maison", signal: 4, secure: true }, { name: "Atelier", signal: 3, secure: true }, { name: "Café libre", signal: 2, secure: false }];
+  var APP_IDS = ["firefox", "vlc", "office", "files", "pdf", "calculator", "terminal", "settings", "editor", "images"];
+  var EXTRA_IDS = ["gimp", "thunderbird", "inkscape", "audacity", "flatpak", "proprietary"];
+  var KBD = { fr: "Français (AZERTY)", us: "English US (QWERTY)", de: "Deutsch (QWERTZ)", es: "Español (QWERTY)" };
+  var TZ = ["Europe/Paris", "Europe/London", "America/Montreal", "Africa/Abidjan", "UTC"];
+  /* [code, nom natif, nom anglais, interface traduite ?] */
+  var LANGS = [["fr", "Français", "French", 1], ["en", "English", "English", 1], ["es", "Español", "Spanish"], ["pt", "Português", "Portuguese"], ["de", "Deutsch", "German"], ["it", "Italiano", "Italian"], ["nl", "Nederlands", "Dutch"],
+    ["ar", "العربية", "Arabic"], ["ru", "Русский", "Russian"], ["uk", "Українська", "Ukrainian"], ["pl", "Polski", "Polish"], ["tr", "Türkçe", "Turkish"], ["zh", "中文（简体）", "Chinese, Simplified"], ["ja", "日本語", "Japanese"], ["ko", "한국어", "Korean"],
+    ["hi", "हिन्दी", "Hindi"], ["bn", "বাংলা", "Bengali"], ["vi", "Tiếng Việt", "Vietnamese"], ["id", "Bahasa Indonesia", "Indonesian"], ["th", "ไทย", "Thai"], ["sv", "Svenska", "Swedish"], ["da", "Dansk", "Danish"], ["fi", "Suomi", "Finnish"],
+    ["nb", "Norsk bokmål", "Norwegian"], ["cs", "Čeština", "Czech"], ["ro", "Română", "Romanian"], ["el", "Ελληνικά", "Greek"], ["he", "עברית", "Hebrew"], ["hu", "Magyar", "Hungarian"], ["sw", "Kiswahili", "Swahili"], ["am", "አማርኛ", "Amharic"], ["yo", "Yorùbá", "Yoruba"], ["ha", "Hausa", "Hausa"]];
+  var HELLO = ["Bienvenue", "Welcome", "Bienvenido", "Willkommen", "Benvenuto", "欢迎", "ようこそ", "Добро пожаловать", "مرحبًا", "Bem-vindo", "환영합니다", "Karibu"];
+  var DISKS = { ssd: ["SSD", "NVMe", 512, 194], hdd: ["HDD", "SATA", 1000, 258], usb: ["USB", "ext.", 64, 0] };
+
+  var L = {
+    fr: {
+      steps: { lang: "Langue", kbd: "Clavier et heure", net: "Réseau", disk: "Disque", account: "Compte", apps: "Applications", look: "Apparence", summary: "Résumé", install: "Installation", done: "Terminé" },
+      back: "Retour", next: "Continuer", go: "Installer Ruxen OS", busy: "Installation…", reboot: "Redémarrer", edit: "Modifier", stepOf: function (a, b) { return "Étape " + a + " sur " + b; }, foot: "Maquette<br>aucune écriture disque", chrome: "Ruxen OS · Installation",
+      pick: "Choisissez votre langue", search: "Rechercher une langue", nolang: "Aucune langue trouvée", langfoot: "Ruxen sera traduit dans la majorité des langues. Pour l'instant seuls le français et l'anglais le sont : les autres langues s'affichent en anglais.",
+      kbd_h: "Clavier et heure", kbd_p: "Ruxen règle le clavier de la console et le fuseau horaire.", kbd_l: "Disposition du clavier", tz_l: "Fuseau horaire", kbd_t: "Teste ton clavier ici", kbd_tp: "Tape quelques lettres, des chiffres, un @",
+      tz_note: "Pour l'instant l'horloge système reste en UTC ; le fuseau sera appliqué dans une version suivante.",
+      net_h: "Réseau", net_p: "Choisis une connexion pour préparer l’installation.", net_eth: "Réseau filaire", net_eth_s: "Adresse et DNS obtenus automatiquement (DHCP)", net_none: "Pas de réseau", net_none_s: "Installer sans connexion", net_wifi: "Wi-Fi", net_wifi_s: "Choisir un réseau", soon: "bientôt",
+      net_why: "Internet permet de télécharger les mises à jour du système, les paquets Linux et les composants Ruxen.", wifi_list: "Réseaux Wi-Fi d’exemple", wifi_password: "Mot de passe Wi-Fi", wifi_show: "Afficher", wifi_hide: "Masquer", wifi_connect: "Se connecter", wifi_connected: "Connecté (simulation)", wifi_open: "Ouvert", wifi_secure: "Sécurisé", wifi_error: "Saisis au moins 8 caractères.", wifi_signal: "Signal", net_offline: "Continuer sans Internet",
+      apps_h: "Applications", apps_p: "Ces applications sont déjà dans l’image Ruxen et fonctionnent sans Internet.", included_h: "Incluses avec Ruxen", included_badge: "Incluse", made_by: "Fait par Ruxen", extras_h: "Extras facultatifs à télécharger", extras_offline: "Disponibles une fois connecté.", app_names: { firefox: "Navigateur Firefox (Mozilla)", vlc: "Lecteur vidéo VLC", office: "LibreOffice Writer, Calc et Impress", files: "Gestionnaire de fichiers", pdf: "Lecteur PDF", calculator: "Calculatrice Ruxen", terminal: "Terminal Ruxen", settings: "Paramètres Ruxen", editor: "Éditeur de texte Ruxen", images: "Visionneuse d’images Ruxen" }, app_desc: { firefox: "Naviguer sur le Web", vlc: "Lire vidéos et musique", office: "Documents, tableurs et présentations", files: "Parcourir les dossiers", pdf: "Lire les documents PDF", calculator: "Calculs simples", terminal: "Console et outils de base", settings: "Configurer le système", editor: "Modifier des fichiers texte", images: "Voir les images" }, app_sizes: { firefox: "≈ 250 Mo", vlc: "≈ 140 Mo", office: "≈ 800 Mo", files: "≈ 35 Mo", pdf: "≈ 30 Mo", calculator: "≈ 2 Mo", terminal: "≈ 3 Mo", settings: "≈ 3 Mo", editor: "≈ 2 Mo", images: "≈ 3 Mo" }, extra_names: { gimp: "GIMP", thunderbird: "Thunderbird", inkscape: "Inkscape", audacity: "Audacity", flatpak: "Flatpak / Boutique", proprietary: "Pilotes propriétaires" }, extra_desc: { gimp: "Retouche d’images", thunderbird: "Courrier électronique", inkscape: "Dessin vectoriel", audacity: "Montage audio", flatpak: "Catalogue d’applications", proprietary: "Matériel supplémentaire" }, extra_sizes: { gimp: "≈ 250 Mo", thunderbird: "≈ 200 Mo", inkscape: "≈ 300 Mo", audacity: "≈ 120 Mo", flatpak: "≈ 100 Mo", proprietary: "variable" }, updates_h: "Mises à jour", update_modes: { auto: "Automatiques (système et Ruxen)", notify: "Me prévenir", manual: "Manuelles" }, k_apps: "Applications incluses", k_extras: "Extras", k_updates: "Mises à jour", extras_none: "Aucun", extra_task: "Téléchargement des extras", wifi_task: "Connexion Wi-Fi",
+      report_h: "Aider à améliorer Ruxen", report_toggle: "Envoyer des journaux et rapports de plantage", report_sent: "Envoyés : journal d’installation, version de Ruxen, matériel, messages d’erreur du noyau et des services.", report_never: "Jamais envoyés : mots de passe, fichiers personnels, contenu de /data, historique de navigation.", report_online: "Envoi uniquement en ligne. Modifiable plus tard dans Paramètres Ruxen.", report_later: "Hors ligne : si activé, l’envoi se fera à la prochaine connexion.", report_example: "Voir un exemple de rapport", report_example_h: "Exemple de rapport (fictif)", report_yes: "Activé", report_no: "Désactivé", k_reports: "Rapports", log_h: "Journal d’installation", log_saved: "Journal d’installation enregistré dans /data/log/install.log (simulation)", log_copy: "Copier", log_copied: "Copié", log_fallback: "Sélectionne puis copie ce texte.", report_done: "Rapport envoyé à l’équipe Ruxen (simulation)", log_level: "INFO", log_created: "créée sur", log_done: "terminé", log_warn: "WARN : simulation, aucune écriture disque",
+      disk_h: "Choix du disque et options d'installation", disk_p: "Sélectionne le disque sur lequel installer Ruxen OS.", dn: { ssd: "Disque 0 (SSD)", hdd: "Disque 1 (HDD)", usb: "Disque 2 (USB)" }, ds: function (k) { var d = DISKS[k]; return (d[2] >= 1000 ? d[2] / 1000 + " To" : d[2] + " Go") + " · " + d[1]; }, free: function (k) { return (DISKS[k][2] - DISKS[k][3]) + " Go disponibles"; },
+      opts: "Options d'installation", o_full: "Utiliser tout le disque sélectionné (efface toutes les données)", o_dual: "Installation à côté d'un autre système (double démarrage)", o_enc: "Chiffrer le disque (sécurité renforcée)",
+      p_esp: "EFI", p_sys: "Système · lecture seule", p_data: "Données", l_esp: "EFI 64 Mo : démarrage", l_sys: "Système 8 Go : applications incluses", l_data: "Données : espace restant",
+      erase: function (n) { return "Je confirme que tout le contenu de « " + n + " » sera effacé."; }, disk_note: "Dans cette maquette, rien n'est effacé. Le vrai installateur redemandera confirmation avec le nom exact du disque avant toute écriture.",
+      acc_h: "Qui utilise cette machine ?", acc_p: "Un compte pour toi, et le nom que prendra la machine sur le réseau.", user_l: "Nom d'utilisateur", host_l: "Nom de la machine", pw_l: "Mot de passe", pw2_l: "Confirmer le mot de passe",
+      dev: "Console de développement : shell root direct, sans connexion. À ne jamais utiliser sur une machine exposée.", acc_note: "Maquette : le mot de passe n'est pas enregistré.",
+      e_user: "Lettres minuscules, chiffres, - et _ ; commence par une lettre.", e_host: "Lettres minuscules, chiffres et tirets.", e_pw: "8 caractères minimum.", e_pw2: "Les deux mots de passe sont différents.", strength: ["trop court", "faible", "correct", "bon", "solide"],
+      look_h: "Apparence", look_p: "Choisis le thème et la couleur de l'accent. Le logo et les boutons changent tout de suite.", dark: "Sombre", light: "Clair", theme_l: "Thème", accent_l: "Accent", acc_names: { amber: "Ambre", frost: "Givre", moss: "Mousse", coral: "Corail" },
+      sum_h: "Tout est prêt", sum_p: "Vérifie ces choix. Tu peux modifier chaque ligne avant de lancer l'installation.", k_lang: "Langue", k_kbd: "Clavier", k_tz: "Fuseau", k_net: "Réseau", k_disk: "Disque", k_user: "Utilisateur", k_host: "Machine", k_pw: "Mot de passe", k_look: "Apparence",
+      v_net_eth: "Filaire, DHCP", v_net_none: "Hors ligne", v_disk: function (n) { return n + " · effacé"; }, v_pw_dev: "aucun (console de développement)", v_pw: function (n) { return "•".repeat(Math.min(n, 12)) + " (" + n + " car.)"; },
+      sum_warn: "Console de développement activée : n'importe qui ayant accès à la console obtient un shell root.",
+      ins_h: "Installation de Ruxen", ins_p: "Veuillez patienter pendant l'installation du système. Ne coupez pas la machine.", prep: "Préparation…", finished: "Terminé", show: "Afficher les détails", hide: "Masquer les détails",
+      t: { gpt: "Table de partitions GPT", esp: "Partition EFI, FAT32 64 Mo", root: "Système ext4, lecture seule", data: "Données persistantes", copy: "Copie du système et des applications incluses (Firefox, VLC, LibreOffice…)", grub: "Chargeur GRUB EFI", acc: "Comptes et mots de passe" },
+      done_h: "Ruxen est installé", done_p: "Retire le support d'installation puis redémarre. Le premier démarrage prend quelques secondes.", done_c: "Système installé", done_s: "Noyau 6.12.99 · racine en lecture seule · /data persistant", done_note: "Maquette : « Redémarrer » rejoue l'écran de démarrage."
+    },
+    en: {
+      steps: { lang: "Language", kbd: "Keyboard & time", net: "Network", disk: "Disk", account: "Account", apps: "Applications", look: "Appearance", summary: "Summary", install: "Installing", done: "Done" },
+      back: "Back", next: "Continue", go: "Install Ruxen OS", busy: "Installing…", reboot: "Restart", edit: "Edit", stepOf: function (a, b) { return "Step " + a + " of " + b; }, foot: "Mockup<br>nothing is written to disk", chrome: "Ruxen OS · Setup",
+      pick: "Choose your language", search: "Search for a language", nolang: "No language found", langfoot: "Ruxen will be translated into most languages. For now only French and English are: other languages show in English.",
+      kbd_h: "Keyboard and time", kbd_p: "Ruxen sets the console keyboard and the time zone.", kbd_l: "Keyboard layout", tz_l: "Time zone", kbd_t: "Try your keyboard here", kbd_tp: "Type a few letters, digits, an @",
+      tz_note: "For now the system clock stays on UTC; the time zone will be applied in a later version.",
+      net_h: "Network", net_p: "Choose a connection for the installation.", net_eth: "Wired network", net_eth_s: "Address and DNS obtained automatically (DHCP)", net_none: "No network", net_none_s: "Install without a connection", net_wifi: "Wi-Fi", net_wifi_s: "Choose a network", soon: "soon",
+      net_why: "Internet lets Ruxen download system updates, Linux packages and Ruxen components.", wifi_list: "Example Wi-Fi networks", wifi_password: "Wi-Fi password", wifi_show: "Show", wifi_hide: "Hide", wifi_connect: "Connect", wifi_connected: "Connected (simulation)", wifi_open: "Open", wifi_secure: "Secured", wifi_error: "Enter at least 8 characters.", wifi_signal: "Signal", net_offline: "Continue without Internet",
+      apps_h: "Applications", apps_p: "These applications are already in the Ruxen image and work without Internet.", included_h: "Included with Ruxen", included_badge: "Included", made_by: "Made by Ruxen", extras_h: "Optional extras to download", extras_offline: "Available once connected.", app_names: { firefox: "Firefox browser (Mozilla)", vlc: "VLC media player", office: "LibreOffice Writer, Calc and Impress", files: "File manager", pdf: "PDF reader", calculator: "Ruxen Calculator", terminal: "Ruxen Terminal", settings: "Ruxen Settings", editor: "Ruxen Text Editor", images: "Ruxen Image Viewer" }, app_desc: { firefox: "Browse the Web", vlc: "Play videos and music", office: "Documents, spreadsheets and slides", files: "Browse folders", pdf: "Read PDF documents", calculator: "Simple calculations", terminal: "Console and basic tools", settings: "Configure the system", editor: "Edit text files", images: "View images" }, app_sizes: { firefox: "≈ 250 MB", vlc: "≈ 140 MB", office: "≈ 800 MB", files: "≈ 35 MB", pdf: "≈ 30 MB", calculator: "≈ 2 MB", terminal: "≈ 3 MB", settings: "≈ 3 MB", editor: "≈ 2 MB", images: "≈ 3 MB" }, extra_names: { gimp: "GIMP", thunderbird: "Thunderbird", inkscape: "Inkscape", audacity: "Audacity", flatpak: "Flatpak / Store", proprietary: "Proprietary drivers" }, extra_desc: { gimp: "Image editing", thunderbird: "Email", inkscape: "Vector graphics", audacity: "Audio editing", flatpak: "Application catalogue", proprietary: "Additional hardware" }, extra_sizes: { gimp: "≈ 250 MB", thunderbird: "≈ 200 MB", inkscape: "≈ 300 MB", audacity: "≈ 120 MB", flatpak: "≈ 100 MB", proprietary: "varies" }, updates_h: "Updates", update_modes: { auto: "Automatic (system and Ruxen)", notify: "Notify me", manual: "Manual" }, k_apps: "Included applications", k_extras: "Extras", k_updates: "Updates", extras_none: "None", extra_task: "Downloading extras", wifi_task: "Wi-Fi connection",
+      report_h: "Help improve Ruxen", report_toggle: "Send logs and crash reports", report_sent: "Sent: installation log, Ruxen version, hardware, kernel and service error messages.", report_never: "Never sent: passwords, personal files, /data contents, browsing history.", report_online: "Sent only when online. Change later in Ruxen Settings.", report_later: "Offline: if enabled, the report will be sent at the next connection.", report_example: "View an example report", report_example_h: "Example report (fictional)", report_yes: "Enabled", report_no: "Disabled", k_reports: "Reports", log_h: "Installation log", log_saved: "Installation log saved to /data/log/install.log (simulation)", log_copy: "Copy", log_copied: "Copied", log_fallback: "Select and copy this text.", report_done: "Report sent to the Ruxen team (simulation)", log_level: "INFO", log_created: "created on", log_done: "complete", log_warn: "WARN: simulation, no disk writes",
+      disk_h: "Choose a disk and install options", disk_p: "Select the disk to install Ruxen OS on.", dn: { ssd: "Disk 0 (SSD)", hdd: "Disk 1 (HDD)", usb: "Disk 2 (USB)" }, ds: function (k) { var d = DISKS[k]; return (d[2] >= 1000 ? d[2] / 1000 + " TB" : d[2] + " GB") + " · " + d[1]; }, free: function (k) { return (DISKS[k][2] - DISKS[k][3]) + " GB free"; },
+      opts: "Install options", o_full: "Use the whole selected disk (erases all data)", o_dual: "Install alongside another system (dual boot)", o_enc: "Encrypt the disk (stronger security)",
+      p_esp: "EFI", p_sys: "System · read-only", p_data: "Data", l_esp: "EFI 64 MB: boot", l_sys: "System 8 GB: included applications", l_data: "Data: remaining space",
+      erase: function (n) { return "I confirm that everything on “" + n + "” will be erased."; }, disk_note: "Nothing is erased in this mockup. The real installer will ask again, with the exact disk name, before any write.",
+      acc_h: "Who uses this machine?", acc_p: "An account for you, and the name this machine takes on the network.", user_l: "User name", host_l: "Machine name", pw_l: "Password", pw2_l: "Confirm password",
+      dev: "Development console: direct root shell, no login. Never use it on an exposed machine.", acc_note: "Mockup: the password is not stored.",
+      e_user: "Lowercase letters, digits, - and _; starts with a letter.", e_host: "Lowercase letters, digits and hyphens.", e_pw: "At least 8 characters.", e_pw2: "The two passwords differ.", strength: ["too short", "weak", "fair", "good", "strong"],
+      look_h: "Appearance", look_p: "Pick a theme and an accent colour. The logo and the buttons change right away.", dark: "Dark", light: "Light", theme_l: "Theme", accent_l: "Accent", acc_names: { amber: "Amber", frost: "Frost", moss: "Moss", coral: "Coral" },
+      sum_h: "Everything is ready", sum_p: "Check these choices. You can edit any line before the installation starts.", k_lang: "Language", k_kbd: "Keyboard", k_tz: "Time zone", k_net: "Network", k_disk: "Disk", k_user: "User", k_host: "Machine", k_pw: "Password", k_look: "Appearance",
+      v_net_eth: "Wired, DHCP", v_net_none: "Offline", v_disk: function (n) { return n + " · erased"; }, v_pw_dev: "none (development console)", v_pw: function (n) { return "•".repeat(Math.min(n, 12)) + " (" + n + " chars)"; },
+      sum_warn: "Development console is on: anyone with console access gets a root shell.",
+      ins_h: "Installing Ruxen", ins_p: "Please wait while the system is installed. Do not power off the machine.", prep: "Preparing…", finished: "Done", show: "Show details", hide: "Hide details",
+      t: { gpt: "GPT partition table", esp: "EFI partition, FAT32 64 MB", root: "ext4 system, read-only", data: "Persistent data", copy: "Copying the system and included applications (Firefox, VLC, LibreOffice…)", grub: "GRUB EFI boot loader", acc: "Accounts and passwords" },
+      done_h: "Ruxen is installed", done_p: "Remove the installation media and restart. The first boot takes a few seconds.", done_c: "System installed", done_s: "Kernel 6.12.99 · read-only root · persistent /data", done_note: "Mockup: “Restart” replays the boot screen."
+    }
+  };
+  var T = function () { return L[S.lang] || L.en; };
+  var langName = function () { for (var i = 0; i < LANGS.length; i++) if (LANGS[i][0] === S.lang) return LANGS[i][1]; return S.lang; };
+
+  function logo(size) {
+    return '<svg class="mark" width="' + size + '" height="' + size + '" viewBox="0 0 64 64" aria-hidden="true"><path class="a" pathLength="1" d="' + RuxenSplash.geometry.body + '"/><path class="b" pathLength="1" d="' + RuxenSplash.geometry.leg + '"/></svg>';
+  }
+  function esc(x) { return String(x).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  /* ---------- validation ---------- */
+  var reUser = /^[a-z][a-z0-9_-]{0,31}$/, reHost = /^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/;
+  function pwScore(p) { if (p.length < 8) return 0; var s = 1; if (p.length >= 12) s++; if (/[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p)) s++; if (/[^A-Za-z0-9]/.test(p)) s++; return Math.min(s, 4); }
+  function valid() {
+    var id = ORDER[step];
+    if (id === "net") return S.net !== "wifi" || (S.wifi && S.wifiConnected);
+    if (id === "disk") return S.erase;
+    if (id === "account") return reUser.test(S.user) && reHost.test(S.host) && (S.dev || (S.pw.length >= 8 && S.pw === S.pw2));
+    return id !== "install" && id !== "lang";
+  }
+
+  /* ---------- rendu ---------- */
+  function renderSteps() {
+    var t = T();
+    $("steps").innerHTML = ORDER.map(function (id, i) {
+      var cls = i < step ? "done" : "", cur = i === step ? ' aria-current="step"' : "";
+      var inner = '<span class="dot">' + (i < step ? "✓" : i + 1) + "</span><span>" + t.steps[id] + "</span>";
+      var can = i < step && step < ORDER.indexOf("install");
+      return '<li class="' + cls + '"' + cur + ">" + (can ? '<button class="sb" data-goto="' + i + '">' + inner + "</button>" : inner) + "</li>";
+    }).join("");
+    $("steps").querySelectorAll("[data-goto]").forEach(function (b) { b.addEventListener("click", function () { go(+b.getAttribute("data-goto")); }); });
+    document.querySelector(".rail .foot").innerHTML = t.foot;
+  }
+  function card(name, id, checked, title, sub, meta, disabled) {
+    return '<label class="card"' + (disabled ? ' aria-disabled="true"' : "") + '><input type="radio" name="' + name + '" id="' + id + '"' + (checked ? " checked" : "") + (disabled ? " disabled" : "") + "><span><b>" + title + "</b><small>" + sub + '</small></span><span class="meta">' + (meta || "") + "</span></label>";
+  }
+  function opts(map, cur) { return Object.keys(map).map(function (k) { return '<option value="' + k + '"' + (k === cur ? " selected" : "") + ">" + map[k] + "</option>"; }).join(""); }
+
+  function langItems(q) {
+    q = (q || "").trim().toLowerCase();
+    var list = LANGS.filter(function (l) { return !q || l[1].toLowerCase().indexOf(q) >= 0 || l[2].toLowerCase().indexOf(q) >= 0 || l[0] === q; });
+    if (!list.length) return '<li class="none">' + T().nolang + "</li>";
+    return list.map(function (l) { return '<li><button data-lang="' + l[0] + '"' + (l[0] === S.lang ? ' class="cur"' : "") + ' lang="' + l[0] + '"><span class="n">' + l[1] + '</span><span class="e">' + l[2] + "</span></button></li>"; }).join("");
+  }
+
+  function body() {
+    var t = T(), id = ORDER[step], h = '<div class="mobile-step">' + t.stepOf(step + 1, ORDER.length) + "</div>";
+    if (id === "kbd") {
+      h += "<h2>" + t.kbd_h + "</h2><p class=\"lead\">" + t.kbd_p + '</p><div class="row2"><div class="field"><label for="kbd">' + t.kbd_l + '</label><select id="kbd">' + opts(KBD, S.kbd) + '</select></div>' +
+        '<div class="field"><label for="tz">' + t.tz_l + '</label><select id="tz">' + TZ.map(function (z) { return '<option' + (z === S.tz ? " selected" : "") + ">" + z + "</option>"; }).join("") + "</select></div></div>" +
+        '<div class="field"><label for="kbtest">' + t.kbd_t + '</label><input type="text" id="kbtest" class="kbtest" placeholder="' + t.kbd_tp + '" autocomplete="off"></div><div class="note">' + t.tz_note + "</div>";
+    } else if (id === "net") {
+      h += "<h2>" + t.net_h + "</h2><p class=\"lead\">" + t.net_p + '</p><div class="cards net">' +
+        card("net", "net-eth", S.net === "eth", t.net_eth, t.net_eth_s, "eth0") +
+        card("net", "net-wifi", S.net === "wifi", t.net_wifi, t.net_wifi_s, "") +
+        card("net", "net-none", S.net === "none", t.net_offline, t.net_none_s, "") + '</div>' +
+        (S.net === "wifi" ? '<fieldset class="wifi-list"><legend>' + t.wifi_list + '</legend>' + WIFI.map(function (w, n) {
+          return '<label class="card"><input type="radio" name="ssid" value="' + n + '"' + (S.wifi === w.name ? ' checked' : '') + '><span><b>' + esc(w.name) + '</b><small>' + (w.secure ? '🔒 ' + t.wifi_secure : t.wifi_open) + '</small></span><span class="meta" aria-label="' + t.wifi_signal + ' ' + w.signal + '/4">' + '▂▄▆█'.slice(0,w.signal) + '</span></label>';
+        }).join('') + '</fieldset>' + (S.wifi && WIFI.some(function (w) { return w.name === S.wifi && w.secure; }) ?
+          '<div class="wifi-auth"><div class="field"><label for="wifi-pw">' + t.wifi_password + '</label><input id="wifi-pw" type="password" value="' + esc(S.wifiPassword) + '" autocomplete="off"><span class="hint" id="wifi-hint" aria-live="polite"></span></div><button type="button" id="wifi-toggle">' + t.wifi_show + '</button><button type="button" id="wifi-connect">' + t.wifi_connect + '</button><span id="wifi-status" aria-live="polite">' + (S.wifiConnected ? t.wifi_connected : '') + '</span></div>' : '') : '') +
+        '<div class="note">' + t.net_why + '</div>';
+    } else if (id === "disk") {
+      h += "<h2>" + t.disk_h + "</h2><p class=\"lead\">" + t.disk_p + '</p><div class="disks">' + Object.keys(DISKS).map(function (k) {
+        var d = DISKS[k];
+        return '<label class="disk"><input type="radio" name="disk" id="disk-' + k + '"' + (S.disk === k ? " checked" : "") + '><span class="ic">' + d[0] + "</span><span><b>" + t.dn[k] + "</b><small>" + t.ds(k) + '</small></span><span class="use"><i style="width:' + Math.round(d[3] / d[2] * 100) + '%"></i></span><span class="free">' + t.free(k) + "</span></label>";
+      }).join("") + "</div>" +
+        '<div class="parts" role="img"><div style="flex:64;background:#8fa3b0">' + t.p_esp + '</div><div style="flex:8000;background:#f0a93b">' + t.p_sys + '</div><div style="flex:2000;background:#5fd39a">' + t.p_data + "</div></div>" +
+        '<div class="legend"><span>' + t.l_esp + "</span><span>" + t.l_sys + "</span><span>" + t.l_data + "</span></div>" +
+        '<div class="opts"><h3>' + t.opts + '</h3><label class="check"><input type="checkbox" checked disabled><span>' + t.o_full + '</span></label>' +
+        '<label class="check off"><input type="checkbox" disabled><span>' + t.o_dual + ' <span class="badge">' + t.soon + '</span></span></label>' +
+        '<label class="check off"><input type="checkbox" disabled><span>' + t.o_enc + ' <span class="badge">' + t.soon + '</span></span></label>' +
+        '<label class="check" style="margin-top:6px"><input type="checkbox" id="erase"' + (S.erase ? " checked" : "") + "><span>" + t.erase(t.dn[S.disk]) + '</span></label></div><div class="note">' + t.disk_note + "</div>";
+    } else if (id === "account") {
+      h += "<h2>" + t.acc_h + "</h2><p class=\"lead\">" + t.acc_p + "</p>" +
+        '<div class="row2"><div class="field"><label for="user">' + t.user_l + '</label><input type="text" id="user" value="' + esc(S.user) + '" autocomplete="off" spellcheck="false"><div class="hint" id="h-user"></div></div>' +
+        '<div class="field"><label for="host">' + t.host_l + '</label><input type="text" id="host" value="' + esc(S.host) + '" autocomplete="off" spellcheck="false"><div class="hint" id="h-host"></div></div></div>' +
+        '<div class="field"><label for="pw">' + t.pw_l + '</label><input type="password" id="pw" value="' + esc(S.pw) + '" autocomplete="off"></div><div class="strength" id="str"><i></i><i></i><i></i><i></i></div><div class="hint" id="h-str" style="margin-bottom:10px"></div>' +
+        '<div class="field"><label for="pw2">' + t.pw2_l + '</label><input type="password" id="pw2" value="' + esc(S.pw2) + '" autocomplete="off"><div class="hint" id="h-pw2"></div></div>' +
+        '<label class="check"><input type="checkbox" id="dev"' + (S.dev ? " checked" : "") + "><span>" + t.dev + '</span></label><div class="note">' + t.acc_note + "</div>";
+    } else if (id === "apps") {
+      h += '<h2>' + t.apps_h + '</h2><p class="lead">' + t.apps_p + '</p><h3 class="app-heading">' + t.included_h + '</h3><div class="cards apps">' + APP_IDS.map(function (k) {
+        return '<div class="card included"><span aria-hidden="true">✓</span><span><b>' + t.app_names[k] + '</b><small>' + t.app_desc[k] + (['calculator','terminal','settings','editor','images'].indexOf(k) >= 0 ? ' · ' + t.made_by : '') + '</small></span><span class="app-meta"><span class="badge">' + t.included_badge + '</span><small>' + t.app_sizes[k] + '</small></span></div>';
+      }).join('') + '</div><h3 class="app-heading">' + t.extras_h + '</h3><div class="cards extras">' + EXTRA_IDS.map(function (k) {
+        return '<label class="card"' + (S.net === "none" ? ' aria-disabled="true"' : '') + '><input type="checkbox" data-extra="' + k + '"' + (S.extras[k] ? ' checked' : '') + (S.net === "none" ? ' disabled' : '') + '><span><b>' + t.extra_names[k] + '</b><small>' + t.extra_desc[k] + '</small></span><span class="meta">' + t.extra_sizes[k] + '</span></label>';
+      }).join('') + '</div>' + (S.net === "none" ? '<div class="note">' + t.extras_offline + '</div>' : '') + '<fieldset class="updates"><legend>' + t.updates_h + '</legend>' +
+        Object.keys(t.update_modes).map(function (k) { return '<label class="card"><input type="radio" name="updates" value="' + k + '"' + (S.updates === k ? ' checked' : '') + '><span><b>' + t.update_modes[k] + '</b></span></label>'; }).join('') + '</fieldset><section class="reports"><h3 class="app-heading">' + t.report_h + '</h3><label class="card report-switch"><input id="reports-optin" type="checkbox" role="switch"' + (S.reports ? ' checked' : '') + '><span><b>' + t.report_toggle + '</b></span></label><p>' + t.report_sent + '</p><p>' + t.report_never + '</p><p>' + t.report_online + '</p>' + (S.net === 'none' ? '<p class="note">' + t.report_later + '</p>' : '') + '<button type="button" id="report-example" aria-expanded="false">' + t.report_example + '</button><div id="example-body" hidden><h4>' + t.report_example_h + '</h4><pre>Ruxen OS 0.3 (simulation)\nHardware: QEMU aarch64, 4 GiB RAM\n[00:03] kernel: wlan0 ready\n[00:04] service: DHCP started</pre></div></section>';
+    } else if (id === "look") {
+      h += "<h2>" + t.look_h + "</h2><p class=\"lead\">" + t.look_p + '</p><div class="field" style="max-width:none"><label>' + t.theme_l + '</label></div><div class="looks">' +
+        ["dark", "light"].map(function (m) { return '<label class="look"><input type="radio" name="theme" id="th-' + m + '"' + (S.theme === m ? " checked" : "") + '><span class="pv ' + (m === "dark" ? "d" : "l") + '"><span></span></span><b>' + t[m] + "</b></label>"; }).join("") + "</div>" +
+        '<div class="field" style="max-width:none"><label>' + t.accent_l + '</label></div><div class="swatches">' +
+        Object.keys(ACC.dark).map(function (a) { return '<label class="sw" title="' + t.acc_names[a] + '"><input type="radio" name="accent" id="ac-' + a + '" aria-label="' + t.acc_names[a] + '"' + (S.accent === a ? " checked" : "") + '><span style="background:' + ACC[S.theme][a] + '"></span></label>'; }).join("") + "</div>";
+    } else if (id === "summary") {
+      var rows = [["k_lang", langName(), 0], ["k_kbd", KBD[S.kbd], 1], ["k_tz", S.tz, 1], ["k_net", S.net === "eth" ? t.v_net_eth : S.net === "wifi" ? "Wi-Fi · " + S.wifi : t.v_net_none, 2], ["k_disk", t.v_disk(t.dn[S.disk]), 3],
+        ["k_user", S.user, 4], ["k_host", S.host, 4], ["k_pw", S.dev ? t.v_pw_dev : t.v_pw(S.pw.length), 4], ["k_apps", APP_IDS.map(function (k) { return t.app_names[k]; }).join(", "), 5], ["k_extras", S.net === "none" ? t.extras_none : EXTRA_IDS.filter(function (k) { return S.extras[k]; }).map(function (k) { return t.extra_names[k]; }).join(", ") || t.extras_none, 5], ["k_updates", t.update_modes[S.updates], 5], ["k_reports", S.reports ? t.report_yes : t.report_no, 5], ["k_look", (S.theme === "dark" ? t.dark : t.light) + " · " + t.acc_names[S.accent], 6]];
+      h += "<h2>" + t.sum_h + "</h2><p class=\"lead\">" + t.sum_p + '</p><dl class="sum" style="margin:0">' + rows.map(function (r) { return "<div><dt>" + t[r[0]] + "</dt><dd>" + esc(r[1]) + '</dd><button data-edit="' + r[2] + '">' + t.edit + "</button></div>"; }).join("") + "</dl>" +
+        (S.dev ? '<div class="warnbox">' + t.sum_warn + "</div>" : "");
+    } else if (id === "install") {
+      h += '<div class="install">' + logo(74) + "<h2>" + t.ins_h + "</h2><p class=\"lead\">" + t.ins_p + '</p><div class="big"><div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="pb"><i id="ibar"></i></div><span class="pc" id="pctVal">0 %</span></div>' +
+        '<div class="cur-task" id="curTask"><span class="sp"></span><span id="pctLabel">' + t.prep + '</span></div><button class="linkbtn" id="tog" aria-expanded="' + S.details + '">' + (S.details ? t.hide : t.show) + "</button>" +
+        '<ul class="tasks" id="tasks"' + (S.details ? "" : " hidden") + ">" + installTasks().map(function (k, i) { return '<li id="t' + i + '"><span class="st"></span><span>' + (t.t[k[0]] || k[3]) + "</span><code>" + k[1] + "</code></li>"; }).join("") + "</ul><div class=\"log-panel\" id=\"log-panel\"" + (S.details ? "" : " hidden") + "><h3>" + t.log_h + "</h3><pre id=\"install-log\" tabindex=\"0\"></pre></div></div>";
+    } else if (id === "done") {
+      h += "<h2>" + t.done_h + "</h2><p class=\"lead\">" + t.done_p + '</p><div class="cards"><div class="card" style="cursor:default"><span style="font-size:20px;color:#5fd39a">✓</span><span><b>' + t.done_c + "</b><small>" + t.done_s + '</small></span><span class="meta">UEFI</span></div></div><div class="note">' + t.done_note + '</div><section class="saved-log"><p>' + t.log_saved + '</p><button type="button" id="copy-log">' + t.log_copy + '</button><span id="copy-status" role="status"></span><textarea id="copy-fallback" readonly hidden></textarea></section>' + (S.reports && S.net !== "none" ? '<p class="note">' + t.report_done + '</p>' : "");
+    }
+    return '<div class="pane' + (goingBack ? " back" : "") + '">' + h + "</div>";
+  }
+
+  /* écran de langue : une seule colonne, un clic = on passe à la suite */
+  function langView() {
+    var t = T();
+    return '<div class="pane langpane' + (goingBack ? " back" : "") + '"><div id="langLogo">' + logo(64) + '</div><h1 class="hello" id="hello" lang="">' + HELLO[0] + '</h1><p class="sub">' + t.pick + '</p>' +
+      '<div class="langbox"><input type="search" id="lq" placeholder="' + t.search + '" aria-label="' + t.search + '" autocomplete="off"><ul class="langlist" id="ll" aria-label="' + t.pick + '">' + langItems("") + '</ul></div><p class="langfoot">' + t.langfoot + "</p></div>";
+  }
+  function pickLang(code) {
+    S.lang = code; $("ll").querySelectorAll("button").forEach(function (b) { b.classList.toggle("cur", b.getAttribute("data-lang") === code); });
+    clearInterval(helloTimer); setTimeout(function () { goingBack = false; step = 1; render(); }, 240);
+  }
+  function bindLang() {
+    var ll = $("ll"), lq = $("lq");
+    ll.addEventListener("click", function (e) { var b = e.target.closest("button[data-lang]"); if (b) pickLang(b.getAttribute("data-lang")); });
+    lq.addEventListener("input", function () { ll.innerHTML = langItems(lq.value); });
+    lq.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { var b = ll.querySelector("button[data-lang]"); if (b) pickLang(b.getAttribute("data-lang")); }
+      if (e.key === "ArrowDown") { var f = ll.querySelector("button"); if (f) { e.preventDefault(); f.focus(); } }
+    });
+    ll.addEventListener("keydown", function (e) {
+      var bs = Array.prototype.slice.call(ll.querySelectorAll("button")), i = bs.indexOf(document.activeElement);
+      if (e.key === "ArrowDown" && i < bs.length - 1) { e.preventDefault(); bs[i + 1].focus(); }
+      if (e.key === "ArrowUp") { e.preventDefault(); if (i > 0) bs[i - 1].focus(); else lq.focus(); }
+    });
+    var cur = ll.querySelector("button.cur"); if (cur) ll.scrollTop = Math.max(0, cur.offsetTop - 120);
+    var n = 0, h = $("hello"), reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    clearInterval(helloTimer);
+    helloTimer = setInterval(function () { if (!$("hello")) { clearInterval(helloTimer); return; } if (reduce) { n = (n + 1) % HELLO.length; h.textContent = HELLO[n]; return; }
+      h.classList.add("off"); setTimeout(function () { if (!$("hello")) return; n = (n + 1) % HELLO.length; h.textContent = HELLO[n]; h.classList.remove("off"); }, 350); }, 2400);
+    lq.focus({ preventScroll: true });
+  }
+
+  function applyLook() {
+    var sc = $("screen"); sc.classList.toggle("light", S.theme === "light"); sc.classList.toggle("langview", step === 0);
+    sc.style.setProperty("--screen-accent", ACC[S.theme][S.accent]);
+    $("chromeLogo").innerHTML = logo(20); $("chromeTitle").textContent = T().chrome;
+  }
+  function updateButtons() {
+    var t = T(), id = ORDER[step], nx = $("next"), bk = $("back"), bar = document.querySelector(".actions");
+    bar.style.display = id === "lang" ? "none" : "";
+    bk.textContent = t.back; bk.disabled = step <= 1 || id === "install" || id === "done"; bk.style.visibility = id === "done" ? "hidden" : "visible";
+    nx.textContent = id === "summary" ? t.go : id === "install" ? t.busy : id === "done" ? t.reboot : t.next; nx.disabled = !valid();
+  }
+  function render() {
+    applyLook(); renderSteps();
+    $("body").innerHTML = ORDER[step] === "lang" ? langView() : body();
+    if (ORDER[step] === "lang") bindLang(); else bind();
+    updateButtons();
+    if (ORDER[step] === "install") startInstall();
+  }
+
+  /* ---------- événements ---------- */
+  function bind() {
+    var id = ORDER[step];
+    if (id === "kbd") { $("kbd").addEventListener("change", function (e) { S.kbd = e.target.value; }); $("tz").addEventListener("change", function (e) { S.tz = e.target.value; }); }
+    if (id === "net") {
+      ["eth", "wifi", "none"].forEach(function (k) { $("net-" + k).addEventListener("change", function () { S.net = k; render(); }); });
+      document.querySelectorAll('input[name="ssid"]').forEach(function (r) { r.addEventListener("change", function () {
+        S.wifi = WIFI[+r.value].name; S.wifiPassword = ""; S.wifiConnected = !WIFI[+r.value].secure; render();
+      }); });
+      if ($("wifi-pw")) {
+        $("wifi-pw").addEventListener("input", function () { S.wifiPassword = this.value; S.wifiConnected = false; $("wifi-status").textContent = ""; updateButtons(); });
+        $("wifi-toggle").addEventListener("click", function () { var f = $("wifi-pw"); f.type = f.type === "password" ? "text" : "password"; this.textContent = f.type === "password" ? T().wifi_show : T().wifi_hide; f.focus(); });
+        $("wifi-connect").addEventListener("click", function () { var ok = S.wifiPassword.length >= 8; $("wifi-hint").textContent = ok ? "" : T().wifi_error; $("wifi-hint").className = "hint" + (ok ? "" : " err"); S.wifiConnected = ok; $("wifi-status").textContent = ok ? T().wifi_connected : ""; updateButtons(); });
+      }
+    }
+    if (id === "apps") {
+      document.querySelectorAll('[data-extra]').forEach(function (c) { c.addEventListener("change", function () { S.extras[c.dataset.extra] = c.checked; }); });
+      document.querySelectorAll('input[name="updates"]').forEach(function (r) { r.addEventListener("change", function () { S.updates = r.value; }); });
+      $("reports-optin").addEventListener("change", function () { S.reports = this.checked; });
+      $("report-example").addEventListener("click", function () { var body = $("example-body"); body.hidden = !body.hidden; this.setAttribute("aria-expanded", !body.hidden); });
+    }
+    if (id === "disk") {
+      Object.keys(DISKS).forEach(function (k) { $("disk-" + k).addEventListener("change", function () { S.disk = k; S.erase = false; render(); $("disk-" + k).focus(); }); });
+      $("erase").addEventListener("change", function (e) { S.erase = e.target.checked; updateButtons(); });
+    }
+    if (id === "look") {
+      ["dark", "light"].forEach(function (m) { $("th-" + m).addEventListener("change", function () { S.theme = m; render(); $("th-" + m).focus(); }); });
+      Object.keys(ACC.dark).forEach(function (a) { $("ac-" + a).addEventListener("change", function () { S.accent = a; applyLook(); }); });
+    }
+    if (id === "summary") $("body").querySelectorAll("[data-edit]").forEach(function (b) { b.addEventListener("click", function () { go(+b.getAttribute("data-edit")); }); });
+    if (id === "install") $("tog").addEventListener("click", function () { S.details = !S.details; $("tasks").hidden = !S.details; $("log-panel").hidden = !S.details; $("tog").textContent = S.details ? T().hide : T().show; $("tog").setAttribute("aria-expanded", S.details); });
+    if (id === "done") $("copy-log").addEventListener("click", function () {
+      var content = installLog.join("\n"), status = $("copy-status"), field = $("copy-fallback");
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(content).then(function () { status.textContent = T().log_copied; }, function () { field.hidden = false; field.value = content; field.select(); status.textContent = T().log_fallback; });
+      else { field.hidden = false; field.value = content; field.select(); status.textContent = T().log_fallback; }
+    });
+    if (id === "account") {
+      var f = function () {
+        var t = T(); S.user = $("user").value; S.host = $("host").value; S.pw = $("pw").value; S.pw2 = $("pw2").value; S.dev = $("dev").checked;
+        var okU = reUser.test(S.user), okH = reHost.test(S.host);
+        $("user").classList.toggle("bad", !okU && S.user !== ""); $("h-user").textContent = okU || S.user === "" ? "" : t.e_user; $("h-user").className = "hint" + (okU ? "" : " err");
+        $("host").classList.toggle("bad", !okH && S.host !== ""); $("h-host").textContent = okH || S.host === "" ? "" : t.e_host; $("h-host").className = "hint" + (okH ? "" : " err");
+        var sc = pwScore(S.pw), bars = $("str").children; for (var i = 0; i < 4; i++) bars[i].className = i < sc ? "on" : "";
+        $("h-str").textContent = S.pw ? t.strength[sc] + (S.pw.length < 8 ? " · " + t.e_pw : "") : "";
+        var mism = S.pw2 !== "" && S.pw !== S.pw2; $("pw2").classList.toggle("bad", mism); $("h-pw2").textContent = mism ? t.e_pw2 : ""; $("h-pw2").className = "hint" + (mism ? " err" : "");
+        $("pw").disabled = $("pw2").disabled = S.dev; updateButtons();
+      };
+      ["user", "host", "pw", "pw2", "dev"].forEach(function (k) { $(k).addEventListener("input", f); $(k).addEventListener("change", f); }); f();
+    }
+  }
+
+  /* ---------- navigation ---------- */
+  function go(i) { goingBack = i < step; clearTimeout(timer); clearInterval(helloTimer); step = i; render(); }
+  $("next").addEventListener("click", function () {
+    var id = ORDER[step];
+    if (id === "done") { playSplash(); S.pw = S.pw2 = ""; S.erase = false; S.wifiConnected = false; S.wifiPassword = ""; S.reports = false; step = 0; goingBack = false; render(); return; }
+    if (valid() && id !== "install") { goingBack = false; step++; render(); }
+  });
+  $("back").addEventListener("click", function () { if (step > 1) go(step - 1); });
+  document.addEventListener("keydown", function (e) {
+    if (e.target.id === "wifi-pw") return;
+    if (e.key === "Enter" && !$("next").disabled && ["BUTTON", "TEXTAREA", "SELECT"].indexOf(e.target.tagName) < 0 && ORDER[step] !== "install" && ORDER[step] !== "lang") { e.preventDefault(); $("next").click(); }
+  });
+
+  /* ---------- installation simulée ---------- */
+  function installTasks() {
+    var tasks = TASKS.slice();
+    if (S.net === "wifi") tasks.push(["wifi", S.wifi, 650, T().wifi_task]);
+    if (S.net !== "none") {
+      var names = EXTRA_IDS.filter(function (k) { return S.extras[k]; }).map(function (k) { return T().extra_names[k]; });
+      if (names.length) tasks.push(["extras", names.join(", "), 900, T().extra_task + " : " + names.join(", ")]);
+    }
+    return tasks;
+  }
+  function startInstall() {
+    var tasks = installTasks();
+    installLog = ["[00:00] " + T().log_warn];
+    var i = 0, total = tasks.reduce(function (a, k) { return a + k[2]; }, 0), done = 0, t = T();
+    function log(message) {
+      var stamp = String(Math.floor(done / 1000)).padStart(2, "0");
+      installLog.push("[00:" + stamp + "] INFO " + message);
+      if ($("install-log")) { $("install-log").textContent = installLog.join("\n"); $("install-log").scrollTop = $("install-log").scrollHeight; }
+    }
+    log(t.prep);
+    function bar(p, label, fin) { if (!$("ibar")) return; $("ibar").style.width = p + "%"; $("pctVal").textContent = p + " %"; $("pctLabel").textContent = label; $("pb").setAttribute("aria-valuenow", p); $("curTask").classList.toggle("fin", !!fin); }
+    (function run() {
+      if (i >= tasks.length) { bar(100, t.finished, true); timer = setTimeout(function () { goingBack = false; step = ORDER.indexOf("done"); render(); }, 800); return; }
+      var li = $("t" + i); if (!li) return; li.className = "run"; bar(Math.round(done / total * 100), (t.t[tasks[i][0]] || tasks[i][3]) + "…");
+      var d = tasks[i][2]; timer = setTimeout(function () { li.className = "ok"; li.querySelector(".st").textContent = "✓"; done += d; log((t.t[tasks[i][0]] || tasks[i][3]) + " — " + t.log_done); i++; run(); }, d);
+    })();
+  }
+
+  /* ---------- écran de démarrage ---------- */
+  function playSplash() {
+    var s = $("splash"), host = s.querySelector(".rx-splash"); clearTimeout(timer); s.classList.remove("gone");
+    RuxenSplash.mount(host);
+    RuxenSplash.play(function () { setTimeout(function () { s.classList.add("gone"); }, 350); });
+  }
+  $("splash").addEventListener("click", function () { RuxenSplash.stop(); $("splash").classList.add("gone"); });
+
+  /* ---------- avancement du projet ---------- */
+  var PHASES = [
+    { n: "Phase 1", t: "Noyau, init, shell sous QEMU", done: 8, total: 8, items: [] },
+    { n: "Phase 2", t: "Disque, réseau, services", done: 8, total: 9, items: [["Image GPT + UEFI + GRUB", 1], ["Racine en lecture seule, /data", 1], ["Réseau DHCP", 1], ["Init à services", 1], ["Login et mots de passe", 1], ["Test sous UTM", 1], ["Horloge NTP", 0]] },
+    { n: "Phase 3", t: "Affichage et terminal maison", done: 0, total: 3, items: [["Compositeur Wayland", 0], ["Terminal maison", 0], ["Identité visuelle (cette maquette)", 0]] },
+    { n: "Phase 4", t: "Système d'extensions", done: 0, total: 3, items: [] },
+    { n: "Phase 5", t: "Installateur, mises à jour, matériel réel", done: 0, total: 4, items: [] }
+  ];
+  $("phases").innerHTML = PHASES.map(function (p) {
+    var pct = Math.round(p.done / p.total * 100), items = p.items.map(function (i) { return '<li class="' + (i[1] ? "y" : "") + '">' + i[0] + "</li>"; }).join("");
+    return '<div class="phase ' + (p.done === p.total ? "done" : "") + '"><span class="n">' + p.n + "</span><h3>" + p.t + '</h3><div class="track"><i style="width:' + pct + '%"></i></div><div class="cnt"><span>' + p.done + " / " + p.total + "</span><span>" + pct + " %</span></div>" + (items ? "<ul>" + items + "</ul>" : "") + "</div>";
+  }).join("");
+
+  render(); playSplash();
+})();
+</script>

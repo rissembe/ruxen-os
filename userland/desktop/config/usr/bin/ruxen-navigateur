@@ -1,0 +1,15 @@
+#!/bin/sh
+# Navigateur Ruxen : interface Ruxen, moteur de rendu Chromium (Electron).
+# Le GPU virtuel de QEMU n'implémente pas le rendu accéléré : rendu logiciel
+# par défaut, RUXEN_NAVIGATEUR_GPU=1 pour l'activer sur du vrai matériel.
+dir=/usr/lib/ruxen-navigateur
+export LANGUAGE="${LANGUAGE:-fr_FR:fr}"
+set -- --ozone-platform=x11 --password-store=basic --lang=fr "$@"
+if [ "${RUXEN_NAVIGATEUR_GPU:-0}" != 1 ]; then
+    set -- --disable-gpu "$@"
+fi
+# Bac à sable de Chromium : chrome-sandbox doit être setuid root.
+if [ ! -u "$dir/chrome-sandbox" ]; then
+    set -- --no-sandbox "$@"
+fi
+exec "$dir/ruxen-navigateur" "$@"

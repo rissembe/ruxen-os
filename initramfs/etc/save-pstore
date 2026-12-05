@@ -1,0 +1,11 @@
+#!/bin/sh
+# Sauvegarde locale des traces du démarrage précédent ; aucun envoi réseau.
+mkdir -p /sys/fs/pstore
+mount -t pstore pstore /sys/fs/pstore 2>/dev/null || exit 0
+journal=/run
+[ -d /data/log ] && journal=/data/log
+for trace in /sys/fs/pstore/*; do
+    [ -f "$trace" ] || continue
+    nom=${trace##*/}
+    cp "$trace" "$journal/pstore-$nom" 2>/dev/null || :
+done

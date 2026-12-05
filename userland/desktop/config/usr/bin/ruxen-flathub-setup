@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+# Public signing key obtained from Flathub's official HTTPS repository metadata.
+key=/usr/share/ruxen/flathub.gpg
+/usr/bin/flatpak remote-add --user --if-not-exists --gpg-import="$key" flathub https://dl.flathub.org/repo/
+# Also repair a remote left incomplete by an interrupted first activation.
+/usr/bin/flatpak remote-modify --user --gpg-import="$key" flathub
+printf 'Flathub activé. Les signatures des applications restent obligatoires.\n'

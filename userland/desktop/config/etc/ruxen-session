@@ -1,0 +1,95 @@
+#!/bin/sh
+# Applications optionnelles de la Boutique (.rpk) : /data/apps/rpk, hors du système en lecture seule.
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin:/data/apps/rpk/usr/bin
+export XDG_CURRENT_DESKTOP=Ruxen
+export XDG_DATA_DIRS="/usr/local/share:/usr/share:/data/apps/rpk/usr/share:$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share"
+if grep -qw ruxen.debug-input=1 /proc/cmdline; then export RUXEN_LAYOUT_DEBUG=1; fi
+export XDG_CONFIG_HOME="$HOME/.config"
+[ -r /etc/ruxen/theme.env ] && . /etc/ruxen/theme.env
+mkdir -p "$HOME/.config" "$HOME/Documents" "$HOME/Bureau" "$HOME/Images" "$HOME/Vidéos" "$HOME/Musique" "$HOME/Téléchargements"
+# Langue choisie dans Paramètres > Langue et région (si elle est installée).
+prefs="$HOME/.config/ruxen/desktop.ini"
+pref() { [ -r "$prefs" ] && sed -n "s/^$1=//p" "$prefs" | tail -n 1; }
+lang=$(pref lang)
+[ -z "$lang" ] && [ -r /etc/default/locale ] && lang=$(sed -n 's/^LANG=//p' /etc/default/locale | tr -d '"' | tail -n 1)
+case "$lang" in *.UTF-8) export LANG="$lang" LANGUAGE="${lang%%.*}:${lang%%_*}";; esac
+# Préférences d'affichage (Paramètres > Affichage) : définition, échelle, curseur.
+/usr/bin/ruxen-display restore 2>/dev/null || :
+scale=$(pref ui-scale); case "$scale" in 1|1.25|1.5|1.75|2) :;; *) scale=1;; esac
+cursor=$(pref cursor-size); case "$cursor" in 24|32|48|64) :;; *) cursor=24;; esac
+dpi=$(awk -v s="$scale" 'BEGIN {printf "%d", 96 * s}')
+cursor=$(awk -v c="$cursor" -v s="$scale" 'BEGIN {printf "%d", c * s}')
+export XCURSOR_THEME=Ruxen XCURSOR_SIZE="$cursor"
+export QT_SCALE_FACTOR="$scale"
+# GTK : facteur entier pour les surfaces, reste via le DPI des polices.
+case "$scale" in 2) export GDK_SCALE=2 GDK_DPI_SCALE=0.5;; esac
+printf 'Xft.dpi: %s\nXcursor.theme: Ruxen\nXcursor.size: %s\nXft.antialias: 1\nXft.hinting: 1\nXft.hintstyle: hintslight\nXft.rgba: rgb\n' "$dpi" "$cursor" | xrdb -nocpp -merge 2>/dev/null || :
+xsetroot -cursor_name left_ptr 2>/dev/null || :
+# Thème (clair/sombre, accent), polices et XSETTINGS : générés par
+# ruxen-desktop --apply-theme d'après Paramètres > Apparence et Polices.
+ruxen-desktop --apply-theme 2>/dev/null || :
+if command -v xsettingsd >/dev/null 2>&1; then
+    xsettingsd -c "$HOME/.config/xsettingsd.conf" >/dev/null 2>&1 &
+fi
+[ -x /usr/bin/ruxen-modeles-init ] && /usr/bin/ruxen-modeles-init 2>/dev/null || :
+openbox --config-file /etc/xdg/openbox/rc.xml &
+wm=$!
+# Mode léger : sur une petite machine, réduit les effets (respecte les choix manuels).
+[ -x /etc/ruxen-light ] && /etc/ruxen-light auto >/dev/null 2>&1 || :
+# Paramètres > Apparence > Effets : sans coins arrondis ni ombres, on
+# dérive la configuration du compositeur.
+picom_conf=/etc/xdg/picom.conf
+disable_shadows=$(pref effects-shadows)
+disable_fades=$(pref effects-animations)
+if [ "$disable_shadows" = 0 ] || [ "$disable_fades" = 0 ]; then
+    picom_conf="$HOME/.config/picom.conf"
+    awk -v shadows="$disable_shadows" -v fades="$disable_fades" '
+        shadows == "0" && /^shadow = true;/ { $0 = "shadow = false;" }
+        shadows == "0" && /^corner-radius = / { $0 = "corner-radius = 0;" }
+        fades == "0" && /^fading = true;/ { $0 = "fading = false;" }
+        { print }
+    ' /etc/xdg/picom.conf > "$picom_conf"
+fi
+picom --backend xrender --config "$picom_conf" &
+compositor=$!
+# Clavier (dispositions, répétition) et souris/pavé tactile.
+ruxen-desktop --apply-input 2>/dev/null || :
+# Ancrage des fenêtres aux bords, assistant de partage, presse-papiers gardé.
+keep() { while :; do "$@"; sleep 1; done; }
+[ -x /usr/bin/ruxen-snap ] && keep ruxen-snap &
+snap=$!
+# Animation d'accueil (désactivable : welcome-animation=off dans desktop.ini).
+[ ! -x /usr/bin/ruxen-welcome ] || [ "$(pref welcome-animation on)" = off ] || ruxen-welcome &
+ruxen-desktop --wallpaper &
+wall=$!
+# Concentration : temps par application, gardé sur cet ordinateur.
+[ -x /usr/bin/ruxen-focus ] && ruxen-focus --daemon >/dev/null 2>&1 &
+focus=$!
+# Ruxen Temps : la veille sort d'elle-même si la sauvegarde est désactivée
+# et son verrou empêche les doublons.
+[ -x /etc/ruxen-backup ] && /etc/ruxen-backup watch </dev/null >/dev/null 2>&1 &
+# Barre d'état et dock relancés automatiquement s'ils s'arrêtent.
+keep ruxen-desktop --status &
+status=$!
+keep ruxen-desktop --panel &
+panel=$!
+# Ruxen Update : une fois le bureau affiché et stable, confirmer que ce
+# démarrage a réussi (sinon retour automatique à la version précédente),
+# puis rechercher les mises à jour en arrière-plan selon les préférences.
+(
+    sleep 25
+    if pgrep -f "ruxen-desktop --panel" >/dev/null 2>&1 && pgrep -f "ruxen-desktop --status" >/dev/null 2>&1; then
+        /usr/bin/ruxen-admin update mark-success >/dev/null 2>&1 || :
+        /usr/bin/ruxen-admin update automatic >/dev/null 2>&1 || :
+        # Premier démarrage : proposer une seule fois de récupérer les
+        # fichiers d'un ancien ordinateur (l'application reste dans le lanceur).
+        offert="$HOME/.config/ruxen/migration-proposee"
+        if [ -x /usr/bin/ruxen-migrate ] && [ ! -e "$offert" ]; then
+            mkdir -p "$HOME/.config/ruxen" && : > "$offert" && /usr/bin/ruxen-migrate >/dev/null 2>&1 &
+        fi
+    fi
+) &
+wait "$wm"
+kill "$wall" "$panel" "$status" "$compositor" "$snap" "$focus" 2>/dev/null || :
+pkill -x ruxen-snap 2>/dev/null || :
+pkill -f "ruxen-desktop --(panel|status)" 2>/dev/null || :

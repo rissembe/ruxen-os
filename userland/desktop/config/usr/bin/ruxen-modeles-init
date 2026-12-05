@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+dir="$HOME/Modèles"
+mkdir -p "$dir"
+for name in Document.txt Script.sh; do
+ [ -e "$dir/$name" ] || cp "/usr/share/ruxen/templates/$name" "$dir/$name"
+done

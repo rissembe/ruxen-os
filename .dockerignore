@@ -1,0 +1,7 @@
+*
+!userland/
+!userland/desktop/
+!userland/desktop/**
+!scripts/gen-browser-logo.py
+userland/browser/node_modules
+!scripts/build-rxapp.py

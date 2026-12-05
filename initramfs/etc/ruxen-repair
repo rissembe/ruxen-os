@@ -1,0 +1,64 @@
+#!/bin/sh
+# Réparer Ruxen : aucune commande libre, aucun montage ni réparation du disque.
+set -eu
+umask 077
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+get() { sed -n "s/^$2=//p" "$1" | head -n 1; }
+case "${1:-}" in
+reset-settings)
+ [ "$(id -u)" != 0 ] || fail 'Réinitialisez les réglages depuis votre compte personnel.'
+ [ -d "$HOME/.config/ruxen" ] || { echo 'Les réglages du bureau sont déjà réinitialisés.'; exit 0; }
+ [ ! -L "$HOME/.config/ruxen" ] || fail 'Le dossier des réglages est un lien. Opération refusée.'
+ dest="$HOME/.config/ruxen-copie-$(date +%Y%m%d-%H%M%S)-$$"
+ mv "$HOME/.config/ruxen" "$dest"
+ printf 'Réglages mis de côté dans %s. Fermez puis rouvrez la session pour repartir avec les réglages par défaut.\n' "$dest"
+ ;;
+prepare-backup)
+ [ "$(id -u)" = 0 ] || fail 'Droits administrateur requis.'
+ uid=${RUXEN_CALLER_UID:-}; case "$uid" in ''|0|*[!0-9]*) fail 'Compte personnel inconnu.';; esac
+ home=$(awk -F: -v u="$uid" '$3==u {print $6; exit}' /etc/passwd)
+ case "$home" in /data/home/*) :;; *) fail 'Compte personnel Ruxen requis.';; esac
+ base=/data/.ruxen-temps
+ [ ! -L "$base" ] || fail 'Dossier de sauvegarde non sûr.'
+ [ ! -e "$base" ] || [ "$(stat -c %u "$base")" = 0 ] || fail 'Dossier de sauvegarde non sûr.'
+ mkdir -p "$base"; chown 0:0 "$base"; chmod 755 "$base"
+ [ ! -L "$base/$uid" ] || fail 'Dossier de sauvegarde non sûr.'
+ mkdir -p "$base/$uid"; chown "$uid" "$base/$uid"; chmod 700 "$base/$uid"
+ echo 'Les versions locales sont prêtes.'
+ ;;
+rollback)
+ [ "$(id -u)" = 0 ] || fail 'Droits administrateur requis.'
+ exec /etc/ruxen-update rollback
+ ;;
+verify-system)
+ [ "$(id -u)" = 0 ] || fail 'Droits administrateur requis.'
+ slot=$(cat /run/ruxen-slot); case "$slot" in A) part=2;; B) part=3;; *) fail 'Système actif inconnu.';; esac
+ disk=$(cat /run/ruxen-disk); case "$disk" in /dev/*) [ -b "$disk" ] || fail 'Disque système absent.';; *) fail 'Disque système inconnu.';; esac
+ case "$disk" in *[0-9]) device="${disk}p$part";; *) device="$disk$part";; esac
+ [ -b "$device" ] || fail 'Image système absente.'
+ # Métadonnées signées de l’image exacte, publiées avec chaque emplacement par l’installateur et Update.
+ meta="/run/ruxen-esp/ruxen/$slot/image.json"
+ [ -f "$meta" ] && [ -f "$meta.sig" ] || fail 'La preuve de signature de cette image est absente. La vérification ne peut pas être effectuée.'
+ key=/usr/share/ruxen/update-key.pem; [ -f "$key" ] || key=/etc/ruxen/keys/build.pem
+ openssl dgst -sha256 -verify "$key" -signature "$meta.sig" "$meta" >/dev/null 2>&1 || fail 'La signature du système est invalide.'
+ jq -e '(.format==1) and (.size|type=="number" and .>0 and .<=68719476736 and floor==.) and (.sha256|type=="string" and test("^[a-f0-9]{64}$"))' "$meta" >/dev/null || fail 'La preuve de signature est illisible.'
+ size=$(jq -r .size "$meta"); expected=$(jq -r .sha256 "$meta")
+ capacity=$(blockdev --getsize64 "$device")
+ [ "$size" -le "$capacity" ] || fail 'L’image système est incomplète.'
+ actual=$(head -c "$size" "$device" | sha256sum | cut -d ' ' -f 1)
+ [ "$actual" = "$expected" ] || fail 'Le système a été modifié ou endommagé.'
+ echo 'La signature et le contenu du système sont valides.'
+ ;;
+check-data)
+ [ "$(id -u)" = 0 ] || fail 'Droits administrateur requis.'
+ device=$(findmnt -rn -T /data -o SOURCE); type=$(findmnt -rn -T /data -o FSTYPE)
+ [ "$(findmnt -rn -T /data -o TARGET)" = /data ] || fail 'Le disque des données est absent.'
+ case "$device" in /dev/*) [ -b "$device" ] || fail 'Disque des données inconnu.';; *) fail 'Disque des données inconnu.';; esac
+ case "$type" in ext2|ext3|ext4) :;; *) fail 'Cette vérification nécessite un disque de données compatible.';; esac
+ # -n interdit toute écriture ; pas de -c, -l, -L ni journal rejoué.
+ code=0; e2fsck -f -n "$device" >/dev/null 2>&1 || code=$?
+ case "$code" in 0) echo 'Lecture terminée. Le disque étant utilisé, les résultats devront être confirmés depuis le support de secours.';; *) fail 'Le disque est utilisé : le contrôle peut être incomplet ou signaler des écarts provisoires. Relancez une vérification hors session depuis le support de secours. Aucun changement effectué.';; esac
+ ;;
+*) fail 'Usage : ruxen-repair verify-system|rollback|reset-settings|check-data|prepare-backup';;
+esac

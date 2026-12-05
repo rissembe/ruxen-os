@@ -1,0 +1,5 @@
+#!/bin/sh
+# Journal système : messages des services ET du noyau (klogd). Rotation simple au démarrage (> 1 Mo).
+d=/run; [ -d /data/log ] && d=/data/log
+if [ -f "$d/messages" ] && [ "$(wc -c < "$d/messages")" -gt 1048576 ]; then mv -f "$d/messages" "$d/messages.1"; fi
+exec /bin/syslogd -n -O "$d/messages"

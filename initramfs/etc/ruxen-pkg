@@ -1,0 +1,98 @@
+#!/bin/sh
+# RPK v1 : archive signée contenant un manifeste et root/.
+set -eu
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+key=/etc/ruxen/keys/build.pem
+default_target() {
+    if grep -Eq ' / squashfs ' /proc/mounts; then printf /data/apps/rpk; else printf /; fi
+}
+writable_root() {
+    if [ "$1" = / ] && grep -Eq ' / squashfs ' /proc/mounts; then
+        echo 'Le système se met à jour avec Ruxen Update.' >&2; return 1
+    fi
+    [ "$1" != / ] || { mount -o remount,rw /; trap 'mount -o remount,ro /' EXIT; }
+}
+verify() {
+    archive=$1
+    [ -f "$archive" ] && [ -f "$archive.sig" ] || { echo 'Paquet ou signature absent' >&2;return 1; }
+    /usr/bin/openssl dgst -sha256 -verify "$key" -signature "$archive.sig" "$archive" >/dev/null || { echo 'Signature Ruxen invalide' >&2;return 1; }
+    tar -tzf "$archive" | awk 'BEGIN {ok=1} /^\// || /(^|\/)\.\.(\/|$)/ {ok=0} !/^(root(\/|$)|manifest$)/ {ok=0} END {exit !ok}' || return 1
+    # Le manifeste est le premier membre : éviter de décompresser toute
+    # l’archive à chaque lecture de métadonnées.
+    verified_manifest=$(/usr/bin/tar --occurrence=1 -xzOf "$archive" manifest) || return 1
+    printf '%s\n' "$verified_manifest" | grep -qx 'format=rpk-1' || return 1
+}
+case "${1:-}" in
+verify) verify "$2";echo 'Signature et structure du paquet vérifiées';;
+install)
+    [ "$(id -u)" = 0 ] || { echo 'Droits administrateur requis' >&2;exit 1; }
+    archive=$2;target=${3:-$(default_target)}
+    if [ "$target" = /data/apps/rpk ]; then mkdir -p "$target"; chmod 755 /data/apps "$target"; fi
+    [ -d "$target" ] || exit 2
+    case "${4:-}" in ''|--update) :;; *) exit 2;; esac
+    verify "$archive"
+    writable_root "$target"
+    name=$(printf '%s\n' "$verified_manifest" | sed -n 's/^name=//p')
+    case "$name" in ''|*[!a-z0-9-]*) echo 'Nom de paquet invalide' >&2;exit 1;; esac
+    if [ "$target" = /data/apps/rpk ]; then
+        case "$name" in ruxen-runtime|ruxen-applications|ruxen-desktop) echo 'Utilisez Ruxen Update pour le système.' >&2; exit 1;; esac
+    fi
+    if [ -e "$target/usr/share/ruxen/installed/$name.manifest" ]; then
+        if [ "${4:-}" != --update ]; then echo 'Paquet déjà installé' >&2; exit 1; fi
+    fi
+    tar -xpzf "$archive" -C "$target" --strip-components=1 root
+    mkdir -p "$target/usr/share/ruxen/installed"
+    chmod 755 "$target/usr/share/ruxen/installed"
+    printf '%s\n' "$verified_manifest" > "$target/usr/share/ruxen/installed/$name.manifest"
+    tar -tzf "$archive" | sed -n 's|^root/||p' | sed '/\/$/d;/^$/d' > "$target/usr/share/ruxen/installed/$name.files"
+    chmod 644 "$target/usr/share/ruxen/installed/$name.manifest"
+    echo "Installé : $name"
+    ;;
+remove)
+    [ "$(id -u)" = 0 ] || { echo 'Droits administrateur requis' >&2;exit 1; }
+    name=${2:-};case "$name" in ''|*[!a-z0-9-]*) echo 'Nom de paquet invalide' >&2;exit 1;; esac
+    case "$name" in ruxen-runtime|ruxen-applications|ruxen-desktop) echo 'Paquet système protégé' >&2;exit 1;; esac
+    target=$(default_target)
+    writable_root "$target"
+    inventory="$target/usr/share/ruxen/installed/$name.files"
+    [ -f "$inventory" ] && [ -f "$target/usr/share/ruxen/installed/$name.manifest" ] || { echo 'Inventaire absent' >&2;exit 1; }
+    while IFS= read -r relative; do
+      case "$relative" in ''|/*|*../*|*/../*|../*|*/..) echo 'Inventaire invalide' >&2;exit 1;; esac
+    done < "$inventory"
+    while IFS= read -r relative; do
+      [ ! -L "${target%/}/$relative" ] || { rm -f -- "${target%/}/$relative";continue; }
+      [ ! -f "${target%/}/$relative" ] || rm -f -- "${target%/}/$relative"
+    done < "$inventory"
+    rm -f -- "$inventory" "$target/usr/share/ruxen/installed/$name.manifest"
+    echo "Désinstallé : $name"
+    ;;
+list) target=$(default_target); for manifest in /usr/share/ruxen/installed/*.manifest "$target"/usr/share/ruxen/installed/*.manifest; do [ ! -f "$manifest" ] || cat "$manifest";done;;
+check-updates|update)
+    channel=
+    if [ -f /etc/ruxen/channel ]; then IFS= read -r channel < /etc/ruxen/channel || :;fi
+    [ -n "$channel" ] || { echo 'Aucun dépôt de mises à jour Ruxen publié/configuré. Les paquets embarqués sont utilisés.';exit 0; }
+    case "$channel" in https://*) :;; *) echo 'Le canal Ruxen doit utiliser HTTPS' >&2;exit 1;; esac
+    work=$(mktemp -d /run/ruxen-updates.XXXXXX);trap 'rm -rf "$work"' EXIT
+    /usr/bin/curl -fSL --proto '=https' --proto-redir '=https' --max-time 30 "$channel/index" -o "$work/index"
+    /usr/bin/curl -fSL --proto '=https' --proto-redir '=https' --max-time 30 "$channel/index.sig" -o "$work/index.sig"
+    /usr/bin/openssl dgst -sha256 -verify "$key" -signature "$work/index.sig" "$work/index" >/dev/null || { echo 'Index Ruxen non authentifié' >&2;exit 1; }
+    if [ "$1" = check-updates ]; then cat "$work/index";exit 0;fi
+    target=${2:-$(default_target)}
+    while IFS='|' read -r name version digest url; do
+        case "$name" in ''|*[!a-z0-9-]*) exit 1;; esac
+        # Les paquets système passent exclusivement par une image A/B.
+        case "$name" in ruxen-runtime|ruxen-applications|ruxen-desktop) continue;; esac
+        case "$version" in ''|*[!a-zA-Z0-9.+_-]*) exit 1;; esac
+        case "$digest" in *[!0-9a-f]*|'') exit 1;; esac
+        [ "${#digest}" = 64 ] || exit 1
+        case "$url" in https://*) :;; *) exit 1;; esac
+        installed="$target/usr/share/ruxen/installed/$name.manifest"
+        if [ -f "$installed" ] && grep -Fxq "version=$version" "$installed"; then continue; fi
+        /usr/bin/curl -fSL --proto '=https' --proto-redir '=https' --max-time 300 "$url" -o "$work/$name.rpk"
+        /usr/bin/curl -fSL --proto '=https' --proto-redir '=https' --max-time 30 "$url.sig" -o "$work/$name.rpk.sig"
+        printf '%s  %s\n' "$digest" "$work/$name.rpk" | sha256sum -c -
+        /etc/ruxen-pkg install "$work/$name.rpk" "$target" --update
+    done < "$work/index"
+    ;;
+*) echo 'Usage : ruxen-pkg verify|install|remove|list|check-updates|update' >&2;exit 2;;
+esac

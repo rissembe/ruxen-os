@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Éditeur Ruxen
+Exec=/usr/bin/ruxen-desktop --editor %f
+Icon=accessories-text-editor
+MimeType=text/plain;text/markdown;text/x-csrc;

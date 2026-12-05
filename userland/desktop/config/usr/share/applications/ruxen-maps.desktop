@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Cartes
+Comment=Plans, recherche d'adresses et itinéraires
+Exec=/usr/lib/ruxen/apps/Cartes.rxapp/bin/ruxen-maps %u
+Icon=/usr/lib/ruxen/apps/Cartes.rxapp/share/icon.svg
+Terminal=false
+Categories=Utility;Maps;
+MimeType=x-scheme-handler/geo;

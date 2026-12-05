@@ -1,0 +1,111 @@
+#!/bin/bash
+# Racine privée : les UID 0 internes sont mappés sur le compte appelant.
+set -euo pipefail
+if [[ $(id -u) == 0 && -n ${SUDO_USER:-} && ${SUDO_USER} != root ]]; then
+    exec runuser -u "$SUDO_USER" -- "$0" "$@"
+fi
+if [[ $(id -u) == 0 ]]; then
+    echo 'Utilisez cette commande depuis votre compte personnel, sans sudo.' >&2; exit 1
+fi
+base=/data/compat
+racine=$base/debian
+case "$(uname -m)" in
+    aarch64) arch=arm64 ;;
+    x86_64) arch=amd64 ;;
+    *) echo "Architecture de compatibilité non prise en charge." >&2; exit 2 ;;
+esac
+archive=/usr/share/ruxen/compat/debian-bookworm-$arch.tar.zst
+exporteur=/usr/lib/ruxen/compat/export.py
+operation=${1:-status}; (($# == 0)) || shift
+case "$operation" in
+    init|export|apt|apt-get|apt-cache|dpkg|reset)
+        mkdir -p "$base"
+        if [[ ! -w $base ]]; then echo "$base n’est pas accessible à votre compte." >&2; exit 1; fi
+        exec 9>"$base/.lock"; flock 9 ;;
+esac
+initialiser() {
+    [[ -f $racine/.ruxen-ready ]] && return
+    command -v bwrap >/dev/null || { echo 'bubblewrap est absent.' >&2; exit 1; }
+    mkdir -p "$base"
+    [[ -w $base ]] || { echo "$base doit appartenir à votre compte (préparation par la session Ruxen)." >&2; exit 1; }
+    [[ ! -e $racine ]] || { echo 'Racine incomplète : utilisez reset avant de réessayer.' >&2; exit 1; }
+    [[ -f $archive ]] || { echo "Archive Debian absente : $archive" >&2; exit 1; }
+    local temporaire
+    temporaire=$(mktemp -d "$base/.debian-XXXXXXXX")
+    echo 'Préparation de Debian bookworm… Décompression de la racine.'
+    if ! zstd -dc "$archive" | tar --no-same-owner -xf - -C "$temporaire"; then
+        rm -rf -- "$temporaire"; echo 'Extraction interrompue.' >&2; exit 1
+    fi
+    # Les applications qui utilisent getpwuid doivent retrouver le compte réel.
+    printf '%s:x:%s:%s:Compte Ruxen:%s:/bin/bash\n' "$(id -un)" "$(id -u)" "$(id -g)" "$HOME" >> "$temporaire/etc/passwd"
+    printf 'ruxen:x:%s:\n' "$(id -g)" >> "$temporaire/etc/group"
+    touch "$temporaire/.ruxen-ready"
+    mv -- "$temporaire" "$racine"
+    echo 'Debian est prête. Lancez apt update, puis apt install <paquet>.'
+}
+executer() {
+    local mode=$1; shift
+    if [[ ! -f $racine/.ruxen-ready && $mode == utilisateur ]]; then
+        mkdir -p "$base"; exec 8>"$base/.lock"; flock 8
+        initialiser
+        flock -u 8; exec 8>&-
+    else initialiser; fi
+    if ! bwrap --unshare-user --uid 0 --gid 0 --ro-bind / / -- /bin/true 2>/dev/null; then
+        echo 'Espaces de noms utilisateur indisponibles : activez CONFIG_USER_NS et autorisez bubblewrap.' >&2; exit 1
+    fi
+    local uid gid
+    uid=$(id -u); gid=$(id -g)
+    local -a options=(--die-with-parent --unshare-user --unshare-pid --unshare-uts --unshare-ipc
+        --bind "$racine" / --proc /proc --dev /dev --tmpfs /tmp
+        --ro-bind /etc/resolv.conf /etc/resolv.conf --bind "$HOME" "$HOME"
+        --setenv HOME "$HOME" --setenv USER "$(id -un)" --setenv LANG fr_FR.UTF-8
+        --setenv PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin --chdir "$HOME")
+    # Le réseau est partagé ; seuls les périphériques graphiques/sonores sont exposés.
+    local chemin
+    for chemin in /tmp/.X11-unix /dev/dri /dev/snd; do
+        [[ ! -e $chemin ]] || options+=(--bind "$chemin" "$chemin")
+    done
+    for chemin in /usr/share/fonts /usr/share/themes /usr/share/icons; do
+        [[ ! -d $chemin ]] || options+=(--ro-bind "$chemin" "/opt/ruxen$chemin")
+    done
+    if [[ -n ${XAUTHORITY:-} && -f $XAUTHORITY ]]; then options+=(--ro-bind "$XAUTHORITY" "$XAUTHORITY"); fi
+    if [[ -n ${XDG_RUNTIME_DIR:-} && -d $XDG_RUNTIME_DIR ]]; then
+        options+=(--bind "$XDG_RUNTIME_DIR" "$XDG_RUNTIME_DIR")
+    fi
+    if [[ $mode == root ]]; then
+        options+=(--uid 0 --gid 0)
+        # fakeroot conserve les propriétaires simulés entre installations dpkg.
+        local -a faux=(/usr/bin/fakeroot -s /var/lib/ruxen/fakeroot)
+        [[ ! -f $racine/var/lib/ruxen/fakeroot ]] || faux+=(-i /var/lib/ruxen/fakeroot)
+        bwrap "${options[@]}" -- "${faux[@]}" -- "$@"
+    else
+        options+=(--uid "$uid" --gid "$gid")
+        bwrap "${options[@]}" -- "$@"
+    fi
+}
+exporter() { python3 "$exporteur" "$racine"; }
+case "$operation" in
+    init) initialiser ;;
+    apt|apt-get|apt-cache|dpkg)
+        # Une seule opération mutante à la fois, y compris pendant l'export.
+        resultat=0
+        if [[ $operation == apt || $operation == apt-get ]]; then
+            executer root "/usr/bin/$operation" -o APT::Sandbox::User=root "$@" || resultat=$?
+        else executer root "/usr/bin/$operation" "$@" || resultat=$?; fi
+        [[ ! -f $racine/.ruxen-ready ]] || exporter
+        exit "$resultat" ;;
+    run) (($#)) || { echo 'Usage : ruxen-compat run commande [arguments]' >&2; exit 2; }; executer utilisateur "$@" ;;
+    shell) executer utilisateur /bin/bash ;;
+    export) initialiser; exporter ;;
+    remove) python3 "$exporteur" "$racine" --remove ;;
+    status)
+        if [[ -f $racine/.ruxen-ready ]]; then
+            du -sh "$racine"
+            awk '/^Status: install ok installed$/{n++} END{print n+0 " paquets installés"}' "$racine/var/lib/dpkg/status"
+        else echo 'Debian non initialisée.'; fi ;;
+    reset)
+        [[ -t 0 ]] || { echo 'reset exige un terminal interactif.' >&2; exit 1; }
+        read -r -p 'Supprimer tous les logiciels et données internes Debian ? Saisissez SUPPRIMER : ' reponse
+        [[ $reponse != SUPPRIMER ]] || { python3 "$exporteur" "$racine" --remove; rm -rf -- "$racine"; } ;;
+    *) echo 'Usage : ruxen-compat init|apt|apt-get|apt-cache|dpkg|run|shell|export|remove|status|reset' >&2; exit 2 ;;
+esac

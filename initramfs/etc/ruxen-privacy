@@ -1,0 +1,184 @@
+#!/bin/sh
+# Ruxen OS — confidentialité côté système (appelé par `ruxen-admin privacy …`).
+#   camera|microphone|location on|off|status   coupure globale effective
+#   apply                                       réapplique l'état persisté (démarrage)
+#   flatpak-list <app>                          autorisations d'une application Flatpak
+#   flatpak-set <app> <camera|microphone|files|network|notifications> on|off
+#   in-use                                      qui utilise caméra/micro en ce moment
+# État exposé dans /run/ruxen-privacy/<x> (1/0, lisible par tous), persisté dans
+# /data/system/privacy.conf. Aucune phrase ni secret ici.
+set -u
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+umask 022
+
+RUN=/run/ruxen-privacy
+CONF=/data/system/privacy.conf
+TAB=$(printf '\t')
+
+die() { printf '%s\n' "$2" >&2; exit "$1"; }
+usage() { printf '%s\n' "Usage : ruxen-privacy <camera|microphone|location|apply|flatpak-list|flatpak-set|in-use> …" >&2; exit 1; }
+
+valid_appid() {
+    case "$1" in ''|.*|-*) return 1 ;; esac
+    [ "${#1}" -le 128 ] || return 1
+    case "$1" in *[!A-Za-z0-9._-]*) return 1 ;; esac
+    case "$1" in *.*) return 0 ;; esac
+    return 1
+}
+valid_perm() { case "$1" in camera|microphone|files|network|notifications) return 0 ;; esac; return 1; }
+
+state_get() { # $1 = camera|microphone|location -> 0/1 (défaut : activé = 1)
+    local f="$RUN/$1"
+    if [ -f "$f" ]; then cat "$f" 2>/dev/null; else
+        awk -F= -v k="$1" '$1==k {print $2; found=1; exit} END { if (!found) print "1" }' "$CONF" 2>/dev/null || echo 1
+    fi
+}
+state_set() { # $1 = périphérique, $2 = 0/1
+    mkdir -p "$RUN" /data/system
+    printf '%s' "$2" > "$RUN/$1"
+    chmod 644 "$RUN/$1"
+    # Persistance : réécrit la ligne dans privacy.conf
+    if [ -f "$CONF" ]; then
+        awk -F= -v k="$1" -v v="$2" '$1==k {$0=k"="v} {print}' "$CONF" > "$CONF.tmp" 2>/dev/null
+        grep -q "^$1=" "$CONF" && mv "$CONF.tmp" "$CONF" || { printf '%s=%s\n' "$1" "$2" >> "$CONF"; rm -f "$CONF.tmp"; }
+    else
+        printf '%s=%s\n' "$1" "$2" >> "$CONF"
+    fi
+}
+
+# Règle pour les nouveaux périphériques : udev si présent, sinon mdev.
+write_device_rule() { # $1 = motif noyau (video*|pcmC*), $2 = droits (000|660)
+    if [ -d /etc/udev/rules.d ]; then
+        printf 'ACTION=="add", KERNEL=="%s", RUN+="/bin/chmod %s /dev/%%k"\n' "$1" "$2" > /etc/udev/rules.d/99-ruxen-privacy.rules
+        udevadm control --reload-rules >/dev/null 2>&1 || :
+    fi
+    if [ -f /etc/mdev.conf ] && ! grep -q 'ruxen-privacy' /etc/mdev.conf; then
+        printf '%s 0:0 %s # ruxen-privacy\n' "$1" "$2" >> /etc/mdev.conf
+    fi
+}
+
+apply_camera() { # $1 = 0/1
+    if [ "$1" = 0 ]; then
+        for n in /dev/video*; do [ -e "$n" ] && chmod 000 "$n" 2>/dev/null; done
+        write_device_rule 'video[0-9]*' 000
+    else
+        for n in /dev/video*; do [ -e "$n" ] && chmod 660 "$n" 2>/dev/null; done
+        write_device_rule 'video[0-9]*' 660
+    fi
+}
+apply_microphone() { # $1 = 0/1 — bloque les nœuds de capture et tue les captures en cours
+    if [ "$1" = 0 ]; then
+        for pid in /proc/[0-9]*; do
+            for fd in "$pid"/fd/*; do
+                target=$(readlink "$fd" 2>/dev/null || :)
+                case "$target" in /dev/snd/pcmC*c) kill "${pid#/proc/}" 2>/dev/null; break ;; esac
+            done
+        done
+        for n in /dev/snd/pcmC*c; do [ -e "$n" ] && chmod 000 "$n" 2>/dev/null; done
+        write_device_rule 'snd/pcmC*c' 000
+    else
+        for n in /dev/snd/pcmC*c; do [ -e "$n" ] && chmod 660 "$n" 2>/dev/null; done
+        write_device_rule 'snd/pcmC*c' 660
+    fi
+}
+apply_location() { # $1 = 0/1 — aucun service de localisation actif
+    if [ "$1" = 0 ]; then
+        for pid in /proc/[0-9]*; do
+            comm=$(cat "$pid/comm" 2>/dev/null || :)
+            case "$comm" in geoclue) kill "${pid#/proc/}" 2>/dev/null ;; esac
+        done
+    fi
+}
+
+set_device() { # $1 = périphérique, $2 = on|off
+    local v=1
+    [ "$2" = off ] && v=0
+    case "$1" in
+      camera) apply_camera "$v" ;;
+      microphone) apply_microphone "$v" ;;
+      location) apply_location "$v" ;;
+    esac
+    state_set "$1" "$v"
+    printf '%s=%s\n' "$1" "$v"
+}
+
+cmd=${1:-}
+case "$cmd" in
+camera|microphone|location)
+    [ $# -eq 2 ] || usage
+    case "$2" in
+      status) printf '%s=%s\n' "$cmd" "$(state_get "$cmd")" ;;
+      on|off) set_device "$cmd" "$2" ;;
+      *) usage ;;
+    esac
+    ;;
+apply)
+    # Réapplique l'état persisté (appelé au démarrage par le service idoine).
+    [ -f "$CONF" ] || exit 0
+    for dev in camera microphone location; do
+        v=$(awk -F= -v k="$dev" '$1==k {print $2; exit}' "$CONF")
+        [ -n "$v" ] || v=1
+        case "$dev" in
+          camera) apply_camera "$v" ;;
+          microphone) apply_microphone "$v" ;;
+          location) apply_location "$v" ;;
+        esac
+        state_set "$dev" "$v"
+    done
+    printf 'appliqué=1\n'
+    ;;
+flatpak-list)
+    app=${2:-}; valid_appid "$app" || usage
+    if ! command -v flatpak >/dev/null 2>&1; then printf 'disponible=0\n'; exit 0; fi
+    out=$(flatpak override --system --show "$app" 2>/dev/null || :)
+    printf 'app=%s\n' "$app"
+    printf 'camera=%s\n' "$(printf '%s\n' "$out" | grep -q -- '--device=all' && echo 1 || echo 0)"
+    printf 'microphone=%s\n' "$(printf '%s\n' "$out" | grep -q -- '--socket=pulseaudio' && echo 1 || echo 0)"
+    printf 'files=%s\n' "$(printf '%s\n' "$out" | grep -q -- '--filesystem=' && echo 1 || echo 0)"
+    printf 'network=%s\n' "$(printf '%s\n' "$out" | grep -q -- '--share=network' && echo 1 || echo 0)"
+    printf 'notifications=%s\n' "$(printf '%s\n' "$out" | grep -q -- '--talk-name=org.freedesktop.Notifications' && echo 1 || echo 0)"
+    ;;
+flatpak-set)
+    # flatpak-set <app> <perm> <on|off>
+    app=${2:-}; perm=${3:-}; val=${4:-}
+    valid_appid "$app" || usage
+    valid_perm "$perm" || usage
+    { [ "$val" = on ] || [ "$val" = off ]; } || usage
+    command -v flatpak >/dev/null 2>&1 || die 3 "Flatpak absent du système."
+    case "$perm:$val" in
+      camera:on) flag='--device=all' ;;
+      camera:off) flag='--nodevice=all' ;;
+      microphone:on) flag='--socket=pulseaudio' ;;
+      microphone:off) flag='--nosocket=pulseaudio' ;;
+      files:on) flag='--filesystem=home' ;;
+      files:off) flag='--nofilesystem=home' ;;
+      network:on) flag='--share=network' ;;
+      network:off) flag='--unshare=network' ;;
+      notifications:on) flag='--talk-name=org.freedesktop.Notifications' ;;
+      notifications:off) flag='--dont-talk-name=org.freedesktop.Notifications' ;;
+    esac
+    flatpak override --system "$app" $flag >/dev/null 2>&1 || die 3 "Modification des autorisations impossible pour $app."
+    printf 'app=%s\npermission=%s\nétat=%s\n' "$app" "$perm" "$val"
+    ;;
+in-use)
+    # Quelles applications utilisent la caméra ou le micro en ce moment.
+    cam=0; mic=0
+    for pid in /proc/[0-9]*; do
+        p=${pid#/proc/}
+        comm=$(cat "$pid/comm" 2>/dev/null || :)
+        [ -n "$comm" ] || continue
+        for fd in "$pid"/fd/*; do
+            target=$(readlink "$fd" 2>/dev/null || :)
+            case "$target" in
+              /dev/video*) cam=1; printf 'processus%s%s%s%s\n' "$comm" "$TAB" "$p" "$TAB" "$target" ;;
+              /dev/snd/pcmC*c) mic=1; printf 'processus%s%s%s%s\n' "$comm" "$TAB" "$p" "$TAB" "$target" ;;
+            esac
+        done
+    done
+    printf 'camera_in_use=%s\n' "$cam"
+    printf 'micro_in_use=%s\n' "$mic"
+    ;;
+*)
+    usage
+    ;;
+esac

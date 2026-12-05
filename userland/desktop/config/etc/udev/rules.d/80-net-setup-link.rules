@@ -1,0 +1,2 @@
+# Masque la règle de renommage des interfaces réseau : Ruxen garde les noms
+# du noyau (eth0…) sur lesquels DHCP démarre avant udev (rcS).

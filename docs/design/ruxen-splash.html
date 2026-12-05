@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ruxen OS — écran de démarrage</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    /* La règle suivante sert uniquement à la page de démonstration. */
+    html, body { margin: 0; min-height: 100%; }
+    body { background: #0e1620; }
+    .rx-splash { --rx-ink: #e6eef2; --rx-muted: #8fa3b0; --rx-amber: #f0a93b; position: relative; display: grid; place-items: center; isolation: isolate; width: 100%; min-height: 100vh; min-height: 100dvh; overflow: hidden; background: #0e1620; color: var(--rx-ink); font-family: 'Bricolage Grotesque', system-ui, sans-serif; box-sizing: border-box; }
+    .rx-splash *, .rx-splash *::before, .rx-splash *::after { box-sizing: border-box; }
+    .rx-splash::before { content: ''; position: absolute; inset: -30%; z-index: -2; background: radial-gradient(ellipse 38% 35% at 48% 48%, #152230 0%, #0e1620 78%); opacity: .9; animation: rx-ambient 15s ease-in-out infinite alternate; }
+    .rx-splash::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: .13; background-image: radial-gradient(#8fa3b0 0.45px, transparent 0.6px); background-size: 37px 43px; mask-image: linear-gradient(transparent, #000 40%, transparent); }
+    .rx-splash__center { display: flex; flex-direction: column; align-items: center; width: min(84vw, 500px); transform: translateY(-1.5vh); text-align: center; }
+    .rx-splash__mark { width: clamp(112px, 17vw, 168px); height: auto; overflow: visible; filter: drop-shadow(0 0 19px rgba(230,238,242,.06)); }
+    .rx-splash__stroke, .rx-splash__amber { fill: none; stroke-width: 5; stroke-linejoin: miter; stroke-linecap: square; }
+    .rx-splash__stroke { stroke: var(--rx-ink); }
+    .rx-splash__brush { fill: var(--rx-ink); }
+    .rx-splash__leg-brush { fill: url(#rx-leg-gradient); }
+    .rx-splash__amber { stroke: url(#rx-leg-gradient); }
+    .rx-splash__pen { fill: var(--rx-ink); opacity: 0; filter: url(#rx-tip-blur); }
+    .rx-splash__birth { fill: var(--rx-amber); opacity: 0; filter: url(#rx-tip-blur); }
+    .rx-splash__word { display: flex; justify-content: center; margin-top: 25px; padding-left: .14em; font-size: clamp(39px, 7.5vw, 64px); font-weight: 700; line-height: 1; letter-spacing: .14em; }
+    .rx-splash__letter { display: inline-block; opacity: 0; transform: translateY(14px); }
+    .rx-splash__subtitle { margin: 16px 0 0; color: var(--rx-muted); font: 400 clamp(10px, 2.2vw, 12px)/1.6 'JetBrains Mono', ui-monospace, monospace; letter-spacing: .1em; opacity: 0; }
+    .rx-splash__rule { width: min(220px, 65vw); height: 1px; margin-top: 43px; background: rgba(143,163,176,.17); opacity: 0; overflow: hidden; }
+    .rx-splash__progress { display: block; width: 100%; height: 100%; background: linear-gradient(90deg, #8fa3b0, #e6eef2 66%, #f0a93b); transform: scaleX(0); transform-origin: left; }
+    .rx-splash__replay { position: absolute; right: clamp(20px, 4vw, 52px); bottom: clamp(20px, 4vw, 42px); padding: 10px 3px; border: 0; border-bottom: 1px solid rgba(143,163,176,.45); background: transparent; color: var(--rx-muted); font: 400 11px 'JetBrains Mono', ui-monospace, monospace; letter-spacing: .05em; cursor: pointer; transition: color .25s, border-color .25s; }
+    .rx-splash__replay:hover, .rx-splash__replay:focus-visible { color: var(--rx-ink); border-color: var(--rx-ink); }
+    .rx-splash__replay:focus-visible { outline: 2px solid var(--rx-amber); outline-offset: 5px; }
+    .rx-splash.is-playing .rx-splash__mark { animation: rx-breathe 3s ease-in-out 3.7s infinite alternate; }
+    .rx-splash.is-playing .rx-splash__letter { animation: rx-letter .75s cubic-bezier(.18,.7,.2,1) both; animation-delay: calc(4.18s + var(--rx-i) * .16s); }
+    .rx-splash.is-playing .rx-splash__word { animation: rx-spacing 1.5s cubic-bezier(.2,.7,.2,1) 4.2s both; }
+    .rx-splash.is-playing .rx-splash__subtitle { animation: rx-fade .85s ease-out 4.95s both; }
+    .rx-splash.is-playing .rx-splash__rule { animation: rx-fade .6s ease-out 5.35s both; }
+    .rx-splash.is-playing .rx-splash__progress { animation: rx-load 1.25s cubic-bezier(.35,0,.18,1) 5.35s both; }
+    .rx-splash.is-complete .rx-splash__letter, .rx-splash.is-complete .rx-splash__subtitle, .rx-splash.is-complete .rx-splash__rule { opacity: 1; transform: none; }
+    .rx-splash.is-complete .rx-splash__progress { transform: scaleX(1); }
+    @keyframes rx-ambient { from { transform: translate(-3%, 2%) scale(1); } to { transform: translate(4%, -3%) scale(1.1); } }
+    @keyframes rx-breathe { from { filter: drop-shadow(0 0 10px rgba(230,238,242,.04)); } to { filter: drop-shadow(0 0 20px rgba(230,238,242,.16)); } }
+    @keyframes rx-letter { to { opacity: 1; transform: translateY(0); } }
+    @keyframes rx-spacing { from { letter-spacing: .32em; } to { letter-spacing: .14em; } }
+    @keyframes rx-fade { to { opacity: 1; } }
+    @keyframes rx-load { to { transform: scaleX(1); } }
+    @media (prefers-reduced-motion: reduce) {
+      .rx-splash::before, .rx-splash.is-playing .rx-splash__mark, .rx-splash.is-playing .rx-splash__stroke, .rx-splash.is-playing .rx-splash__letter, .rx-splash.is-playing .rx-splash__word, .rx-splash.is-playing .rx-splash__subtitle, .rx-splash.is-playing .rx-splash__rule, .rx-splash.is-playing .rx-splash__progress { animation: none; }
+      .rx-splash__letter, .rx-splash__subtitle, .rx-splash__rule { opacity: 1; transform: none; }
+      .rx-splash__progress { transform: scaleX(1); }
+    }
+  </style>
+</head>
+<body>
+  <div class="rx-splash" aria-label="Démarrage de Ruxen OS">
+    <div class="rx-splash__center">
+      <svg class="rx-splash__mark" viewBox="0 0 64 64" role="img" aria-label="Logo Ruxen, lettre R" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="rx-leg-gradient" x1="32" y1="37" x2="51" y2="56" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#e6eef2"/><stop offset=".38" stop-color="#e7e4d9"/><stop offset="1" stop-color="#f0a93b"/></linearGradient>
+          <filter id="rx-tip-blur" x="-250%" y="-250%" width="600%" height="600%"><feGaussianBlur stdDeviation="4.1"/></filter>
+        </defs>
+        <path class="rx-splash__brush" d=""/>
+        <path class="rx-splash__stroke" d="M17 56V8h15c9.5 0 15 5.3 15 14.5S41.5 37 32 37H17"/>
+        <path class="rx-splash__leg-brush" d=""/>
+        <path class="rx-splash__amber" d="M32 37c5.5 1.5 12 8.5 19 19"/>
+        <circle class="rx-splash__pen" r="6" cx="17" cy="56"/>
+        <circle class="rx-splash__birth" r="7" cx="32" cy="37"/>
+      </svg>
+      <div class="rx-splash__word" aria-label="RUXEN"><span class="rx-splash__letter" style="--rx-i:0" aria-hidden="true">R</span><span class="rx-splash__letter" style="--rx-i:1" aria-hidden="true">U</span><span class="rx-splash__letter" style="--rx-i:2" aria-hidden="true">X</span><span class="rx-splash__letter" style="--rx-i:3" aria-hidden="true">E</span><span class="rx-splash__letter" style="--rx-i:4" aria-hidden="true">N</span></div>
+      <div class="rx-splash__rule" aria-hidden="true"><span class="rx-splash__progress"></span></div>
+    </div>
+    <button class="rx-splash__replay" type="button">Rejouer ↗</button>
+  </div>
+  <script>
+    (function () {
+      'use strict';
+      var host = null, frame = 0, finishTimer = 0, callback = null;
+      var DURATION = 6500, DRAW_DELAY = 0, DRAW_END = 4200;
+      // Variante C. Pour essayer A ou B, remplacer uniquement cet objet.
+      // A : body M17 56V8h16a14.5 14.5 0 0 1 0 29H17, leg M31 37l20 19.
+      // B : même corps que C, leg M32 37l19 19.
+      var LOGO = { body: 'M17 56V8h15c9.5 0 15 5.3 15 14.5S41.5 37 32 37H17',
+        leg: 'M32 37c5.5 1.5 12 8.5 19 19', legStart: [32, 37], legEnd: [51, 56] };
+      var motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+      function parts() {
+        return { path: host.querySelector('.rx-splash__stroke'), leg: host.querySelector('.rx-splash__amber'), brush: host.querySelector('.rx-splash__brush'), legBrush: host.querySelector('.rx-splash__leg-brush'), pen: host.querySelector('.rx-splash__pen'), birth: host.querySelector('.rx-splash__birth') };
+      }
+      function clamp(x) { return Math.max(0, Math.min(1, x)); }
+      function ease(x) { x = clamp(x); return x * x * (3 - 2 * x); }
+      function mix(a, b, t) { return a + (b - a) * t; }
+      function fmt(x) { return x.toFixed(3); }
+      function stop() {
+        cancelAnimationFrame(frame); clearTimeout(finishTimer);
+        frame = 0; finishTimer = 0; callback = null;
+        if (host) host.classList.remove('is-playing');
+      }
+      function settled(p) {
+        p.path.setAttribute('d', LOGO.body); p.leg.setAttribute('d', LOGO.leg);
+        p.path.style.strokeDasharray = p.path.getTotalLength();
+        p.leg.style.strokeDasharray = p.leg.getTotalLength();
+        p.path.style.strokeDashoffset = p.leg.style.strokeDashoffset = 0;
+        p.path.style.strokeWidth = p.leg.style.strokeWidth = 5.25;
+        p.path.style.opacity = p.leg.style.opacity = 1;
+        p.brush.setAttribute('d', ''); p.legBrush.setAttribute('d', '');
+        p.pen.style.opacity = p.birth.style.opacity = 0;
+      }
+      function mount(el) {
+        if (!el || !el.classList.contains('rx-splash')) throw new TypeError('RuxenSplash.mount attend un élément .rx-splash');
+        stop(); host = el;
+        var gradient = host.querySelector('#rx-leg-gradient');
+        gradient.setAttribute('x1', LOGO.legStart[0]); gradient.setAttribute('y1', LOGO.legStart[1]);
+        gradient.setAttribute('x2', LOGO.legEnd[0]); gradient.setAttribute('y2', LOGO.legEnd[1]);
+        settled(parts()); host.classList.add('is-complete');
+        return window.RuxenSplash;
+      }
+      // Tige 0–1100, sommet 1100–1450, boucle continue 1450–2750,
+      // base 2750–3150, déplacement 3150–3400, jambe 3400–4000 ms.
+      function progressAt(ms) {
+        if (ms < 1100) return .445 * ease(ms / 1100);
+        if (ms < 1450) return .445 + .14 * ease((ms - 1100) / 350);
+        if (ms < 2750) {
+          var u = clamp((ms - 1450) / 1300);
+          return .585 + .275 * (u + .08 * Math.sin(Math.PI * u));
+        }
+        return .86 + .14 * ease((ms - 2750) / 400);
+      }
+      // Coin haut-gauche arrondi ~3.5 unités au début ; courbe manuscrite
+      // décalée de 0.6 à 1.2 unité, puis retour au corps exact.
+      function mainShape(k) {
+        function v(a,b) { return fmt(mix(a,b,k)); }
+        return 'M17 56 C' + v(18.15,17) + ' 43 ' + v(15.8,17) + ' 20 ' + v(17.2,17) + ' ' + v(11.5,8) +
+          ' C' + v(17.2,17) + ' ' + v(9.4,8) + ' ' + v(18.5,17) + ' 8 ' + v(20.5,17) + ' 8' +
+          ' C' + v(25.2,22) + ' ' + v(7.1,8) + ' ' + v(29,27) + ' ' + v(8.7,8) + ' 32 8' +
+          ' C' + v(42.1,41.5) + ' ' + v(7.7,8) + ' ' + v(47.6,47) + ' ' + v(13.9,13.3) + ' 47 22.5' +
+          ' S' + v(41.1,41.5) + ' ' + v(37.7,37) + ' 32 37' +
+          ' C' + v(27,27) + ' ' + v(38,37) + ' ' + v(22,22) + ' ' + v(36.4,37) + ' 17 37';
+      }
+      function legShape(k) {
+        function v(a,b) { return fmt(mix(a,b,k)); }
+        return 'M32 37 C' + v(37.9,37.5) + ' ' + v(38.1,38.5) + ' ' + v(44.2,44) + ' ' + v(46.4,45.5) + ' 51 56';
+      }
+      // Polygone fermé construit autour de l'axe : la pression varie le long de l'encre déjà posée.
+      function inkShape(path, visibleLength, pressure, startWidth) {
+        if (visibleLength < .35) return '';
+        var left = [], right = [], samples = Math.max(3, Math.ceil(visibleLength / .7));
+        for (var i = 0; i <= samples; i++) {
+          var d = visibleLength * i / samples;
+          var pt = path.getPointAtLength(d);
+          var before = path.getPointAtLength(Math.max(0,d-.18));
+          var after = path.getPointAtLength(Math.min(path.getTotalLength(),d+.18));
+          var dx = after.x-before.x, dy = after.y-before.y, norm = Math.hypot(dx,dy) || 1;
+          var width = pressure(d / path.getTotalLength());
+          width = mix(startWidth, width, ease(d / 2.2));
+          width *= 1 - .63 * ease((d - visibleLength + 2.4) / 2.4);
+          left.push(fmt(pt.x - dy/norm*width/2) + ' ' + fmt(pt.y + dx/norm*width/2));
+          right.push(fmt(pt.x + dy/norm*width/2) + ' ' + fmt(pt.y - dx/norm*width/2));
+        }
+        return 'M' + left.join('L') + 'L' + right.reverse().join('L') + 'Z';
+      }
+      function legProgressAt(ms) {
+        var u = clamp((ms - 3400) / 600);
+        // Élan fort au premier tiers, freinage jusqu'au point final.
+        return 1 - Math.pow(1 - ease(u), 1.65);
+      }
+      function tipAt(ms, path, leg, mainLength, legLength) {
+        if (ms <= 3150) return path.getPointAtLength(mainLength * progressAt(ms));
+        if (ms < 3400) {
+          var travel = ease((ms - 3150) / 250);
+          return { x: mix(17, LOGO.legStart[0], travel), y: 37 - .6 * Math.sin(Math.PI * travel) };
+        }
+        return leg.getPointAtLength(legLength * legProgressAt(ms));
+      }
+      // seek est déterministe et n'emploie ni timer ni état de la frame précédente.
+      function seek(ms) {
+        if (!host) throw new Error('Appelez RuxenSplash.mount(el) avant seek(ms)');
+        ms = Math.max(0, Math.min(DRAW_END, Number(ms) || 0));
+        var p = parts();
+        if (ms >= DRAW_END) { settled(p); return window.RuxenSplash; }
+        var straighten = ease((ms - 3400) / 800);
+        p.path.setAttribute('d', mainShape(straighten));
+        p.leg.setAttribute('d', legShape(straighten));
+        var mainLength = p.path.getTotalLength(), legLength = p.leg.getTotalLength();
+        var mainProgress = clamp(progressAt(ms));
+        var legProgress = legProgressAt(ms);
+        var mainVisible = mainLength * mainProgress, legVisible = legLength * legProgress;
+        p.path.style.strokeDasharray = mainLength; p.path.style.strokeDashoffset = mainLength - mainVisible;
+        p.leg.style.strokeDasharray = legLength; p.leg.style.strokeDashoffset = legLength - legVisible;
+        p.path.style.strokeWidth = p.leg.style.strokeWidth = 5.25;
+        p.path.style.opacity = fmt(clamp((straighten-0.2)/0.5));
+        p.leg.style.opacity = fmt(ease((ms - 3930) / 270));
+        var corner = Math.exp(-Math.pow((ms-1100)/130,2));
+        p.brush.setAttribute('d', inkShape(p.path, mainVisible, function (u) {
+          var stem = 2.5 + 4 * ease(u / .25);
+          return mix(stem, 4.5, ease((u-.28)/.16)) + 1.2*corner;
+        },2.5));
+        p.brush.style.opacity = fmt(1-clamp((straighten-0.7)/0.3));
+        p.legBrush.setAttribute('d', inkShape(p.leg, legVisible, function (u) { return 2.4 + 3.4*ease(u/.3); },1.7));
+        p.legBrush.style.opacity = fmt(1-clamp((ease((ms-3930)/270)-0.6)/0.4));
+        var point = tipAt(ms,p.path,p.leg,mainLength,legLength);
+        var delayed = tipAt(Math.max(0,ms-70),p.path,p.leg,mainLength,legLength);
+        p.pen.setAttribute('cx',fmt(mix(point.x,delayed.x,.58)));
+        p.pen.setAttribute('cy',fmt(mix(point.y,delayed.y,.58)));
+        p.pen.style.fill = ms >= 3400 ? 'var(--rx-amber)' : 'var(--rx-ink)';
+        p.pen.style.opacity = fmt(.7*ease(ms/130)*(1-ease((ms-4000)/240)));
+        // Lueur neutre pendant le déplacement ; ambre uniquement au départ de la jambe.
+        var birth = .38*(ease((ms-3220)/180)-ease((ms-3500)/230));
+        var landing = .55*(ease((ms-3980)/70)-ease((ms-4060)/140));
+        p.birth.style.fill = ms >= 3400 ? 'var(--rx-amber)' : 'var(--rx-ink)';
+        p.birth.style.opacity = fmt(Math.max(0,birth+landing));
+        p.birth.setAttribute('cx',ms < 3980 ? LOGO.legStart[0] : LOGO.legEnd[0]);
+        p.birth.setAttribute('cy',ms < 3980 ? LOGO.legStart[1] : LOGO.legEnd[1]);
+        return window.RuxenSplash;
+      }
+      function play(onDone) {
+        if (!host) throw new Error('Appelez RuxenSplash.mount(el) avant play()');
+        stop(); callback = typeof onDone === 'function' ? onDone : null;
+        if (motion.matches) {
+          settled(parts()); host.classList.add('is-complete');
+          finishTimer = setTimeout(function () { finishTimer = 0; var done = callback; callback = null; if (done) done(); }, 0);
+          return;
+        }
+        host.classList.remove('is-complete'); seek(0);
+        void host.offsetWidth; host.classList.add('is-playing');
+        var started = performance.now();
+        function tick(now) {
+          var ms = now - started - DRAW_DELAY;
+          seek(ms);
+          if (ms < DRAW_END) frame = requestAnimationFrame(tick);
+          else frame = 0;
+        }
+        frame = requestAnimationFrame(tick);
+        finishTimer = setTimeout(function () {
+          finishTimer = 0; settled(parts());
+          host.classList.remove('is-playing'); host.classList.add('is-complete');
+          var done = callback; callback = null; if (done) done();
+        }, DURATION);
+      }
+      window.RuxenSplash = { mount: mount, play: play, stop: stop, seek: seek, geometry: LOGO };
+      var demo = document.querySelector('.rx-splash');
+      if (demo) {
+        mount(demo); play();
+        demo.querySelector('.rx-splash__replay').addEventListener('click', function () { play(); });
+      }
+    })();
+  </script>
+</body>
+</html>

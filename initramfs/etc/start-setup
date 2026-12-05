@@ -1,0 +1,38 @@
+#!/bin/sh
+# Seulement sur le support live. Le système installé garde splash + login.
+grep -q 'ruxen.live=1' /proc/cmdline || exit 0
+splash_actif() {
+    if command -v pidof >/dev/null 2>&1; then
+        pidof ruxen-splash >/dev/null 2>&1
+        return $?
+    fi
+    for comm in /proc/[0-9]*/comm; do
+        [ -r "$comm" ] || continue
+        IFS= read -r nom < "$comm" || continue
+        [ "$nom" = ruxen-splash ] || continue
+        pid=${comm#/proc/}; pid=${pid%/comm}
+        kill -0 "$pid" 2>/dev/null && return 0
+    done
+    return 1
+}
+# Live : rien d'autre à préparer, la barre du splash va jusqu'au bout.
+echo 60 > /run/ruxen-boot-progress 2>/dev/null || :
+sleep 1
+echo 100 > /run/ruxen-boot-progress 2>/dev/null || :
+attente=0
+while splash_actif && [ "$attente" -lt 14 ]; do
+    sleep 1
+    attente=$((attente + 1))
+done
+if grep -Eq '(^| )ruxen.autoinstall=1( |$)' /proc/cmdline; then
+    if [ ! -f /run/ruxen-answers ]; then
+        mkdir -p /run/ruxen-answers-share
+        if mount -t 9p -o trans=virtio,version=9p2000.L,ro ruxen-test /run/ruxen-answers-share 2>/dev/null; then
+            cp /run/ruxen-answers-share/answers /run/ruxen-answers 2>/dev/null || :
+            chmod 600 /run/ruxen-answers 2>/dev/null || :
+            umount /run/ruxen-answers-share 2>/dev/null || :
+        fi
+    fi
+    exec /bin/ruxen-setup --auto
+fi
+exec /bin/ruxen-setup

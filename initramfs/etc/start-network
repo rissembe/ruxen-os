@@ -1,0 +1,35 @@
+#!/bin/sh
+# Ruxen OS — démarrage du réseau : pare-feu, Ethernet, Wi-Fi (reconnexion auto), Tor.
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+mkdir -p /data/log/crash
+chmod 1777 /data/log/crash
+
+# Pare-feu nftables : actif par défaut, sauf choix contraire persisté dans /data.
+fw=on
+[ -f /data/system/network/firewall ] && fw=$(cat /data/system/network/firewall)
+/etc/ruxen-network firewall "$fw" >/dev/null 2>&1 || :
+
+# Ethernet (configuration persistée, inchangé).
+[ -f /data/system/network/ethernet.conf ] && /etc/ruxen-network apply-ethernet || :
+
+# Wi-Fi : attendre udev pour charger les modules de la carte, sans
+# retarder le premier affichage ni l'établissement de l'Ethernet.
+(
+    for t in $(seq 1 18); do
+        [ ! -e /run/ruxen-udev-ready ] || break
+        sleep 1
+    done
+    /etc/ruxen-network wifi-autostart || :
+) &
+
+# Tor si l'utilisateur l'a activé.
+if [ -f /data/system/network/tor-enabled ] && [ "$(cat /data/system/network/tor-enabled)" = on ]; then
+    /etc/ruxen-network tor on >/dev/null 2>&1 || :
+fi
+
+# Rafraîchit périodiquement l'état réseau exposé dans /run.
+while :; do
+    /etc/ruxen-network status >/run/ruxen-network-status 2>/dev/null || :
+    chmod 644 /run/ruxen-network-status 2>/dev/null || :
+    sleep 15
+done

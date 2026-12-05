@@ -1,0 +1,530 @@
+#!/bin/sh
+# Ruxen OS — gestion réseau : Wi-Fi (wpa_supplicant), Ethernet, VPN, Tor, pare-feu, Bluetooth.
+# Contrat : wifi-list, wifi-connect (mot de passe sur stdin),
+# wifi-forget, wifi-power, status (clé=valeur), vpn-*, tor on/off/status.
+# Commandes historiques conservées : scan, connect, ethernet, apply-ethernet.
+# Aucun mot de passe n'apparaît jamais dans un argument de processus.
+set -eu
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+
+DATA=/data/system/network
+WIFI_DIR=$DATA/wifi
+VPN_DIR=$DATA/vpn
+CTRL=/run/wpa_supplicant
+TAB=$(printf '\t')
+# Saut de ligne littéral ($(printf '\n') serait vide : la substitution retire les \n finaux).
+NL='
+'
+
+mode=${1:-status}
+
+# ---- outils -----------------------------------------------------------------
+wifi_iface() {
+    for net in /sys/class/net/*; do
+        if [ -e "$net/phy80211" ] || [ -d "$net/wireless" ]; then
+            echo "${net##*/}"
+            return 0
+        fi
+    done
+    return 1
+}
+hex() { printf '%s' "$1" | od -An -tx1 | tr -d ' \n'; }
+ssid_file() { echo "$WIFI_DIR/$(hex "$1").conf"; }
+valid_ssid() {
+    # 1 à 32 octets, pas de guillemet, d'antislash, d'onglet ni de caractère de contrôle.
+    [ -n "$1" ] && [ "${#1}" -le 32 ] || return 1
+    case "$1" in *'"'* | *'\'* | *"$TAB"* | *"$NL"*) return 1 ;; esac
+    if printf '%s' "$1" | LC_ALL=C tr -d '[:print:]' | grep -q .; then return 1; fi
+    return 0
+}
+valid_name() {
+    [ -n "$1" ] && [ "${#1}" -le 32 ] || return 1
+    case "$1" in .* | *[!A-Za-z0-9_.-]*) return 1 ;; esac
+    return 0
+}
+valid_mac() {
+    printf '%s' "$1" | grep -Eq '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$'
+}
+
+# ---- wpa_supplicant ----------------------------------------------------------
+wpa_ensure() {
+    # Démarre wpa_supplicant avec une interface de contrôle si besoin. $1 = iface
+    ip link set "$1" up 2>/dev/null || :
+    mkdir -p "$CTRL"
+    if wpa_cli -p "$CTRL" -i "$1" ping >/dev/null 2>&1; then return 0; fi
+    conf=/run/ruxen-wpa-$1.conf
+    printf 'ctrl_interface=DIR=%s\nupdate_config=0\n' "$CTRL" > "$conf"
+    if [ -s /run/ruxen-wpa-boot-$1.conf ]; then cat /run/ruxen-wpa-boot-$1.conf >> "$conf"; fi
+    wpa_supplicant -B -i "$1" -c "$conf" -C "$CTRL" >/dev/null 2>&1 || :
+    i=0
+    while [ $i -lt 20 ]; do
+        wpa_cli -p "$CTRL" -i "$1" ping >/dev/null 2>&1 && return 0
+        i=$((i + 1)); sleep 0.5 2>/dev/null || sleep 1
+    done
+    return 1
+}
+wpa() { _iface=$1; shift; wpa_cli -p "$CTRL" -i "$_iface" "$@"; }
+# udhcpc : binaire Debian ou applet BusyBox selon le système.
+dhcp_run() {
+    if command -v udhcpc >/dev/null 2>&1; then udhcpc "$@"; else /bin/busybox udhcpc "$@"; fi
+}
+
+current_ssid() {
+    iface=$1
+    wpa "$iface" status 2>/dev/null | sed -n 's/^ssid=//p' | head -n 1
+}
+
+scan_security_of() {
+    # $1 = iface, $2 = ssid -> sécurité (open/wpa2/wpa3/wep) ou vide si inconnu
+    wpa "$1" scan_results 2>/dev/null | awk -F'\t' -v want="$2" '
+        $1 ~ /^[0-9A-Fa-f:]+$/ && NF >= 5 && $5 == want {
+            f = $4
+            if (f ~ /SAE/) print "wpa3"
+            else if (f ~ /WPA2/ || f ~ /WPA-PSK/) print "wpa2"
+            else if (f ~ /WEP/) print "wep"
+            else print "open"
+            exit
+        }'
+}
+
+wifi_list() {
+    iface=$(wifi_iface) || { printf '%s\n' 'scan_error=no-adapter'; return 0; }
+    if rfkill list wifi 2>/dev/null | grep -q 'Hard blocked: yes'; then
+        printf '%s\n' 'scan_error=hardware-blocked'
+        return 0
+    fi
+    if [ -f "$DATA/wifi-power" ] && [ "$(cat "$DATA/wifi-power")" = off ]; then
+        printf '%s\n' 'scan_error=off'
+        return 0
+    fi
+    wpa_ensure "$iface" || { printf '%s\n' 'scan_error=driver-unavailable'; return 0; }
+    # Ne pas lire le cache vide avant que wpa_supplicant lance le premier balayage.
+    wpa "$iface" scan >/dev/null 2>&1 || :
+    sleep 2
+    i=0
+    while [ $i -lt 10 ]; do
+        state=$(wpa "$iface" status 2>/dev/null | sed -n 's/^wpa_state=//p')
+        [ "$state" != "SCANNING" ] && [ -n "$state" ] && break
+        i=$((i + 1)); sleep 1
+    done
+    cur=$(current_ssid "$iface")
+    wpa "$iface" scan_results 2>/dev/null | awk -F'\t' -v cur="$cur" '
+        $1 ~ /^[0-9A-Fa-f:]+$/ && NF >= 5 {
+            sig = $3 + 0; p = 2 * (sig + 100); if (p < 0) p = 0; if (p > 100) p = 100
+            f = $4; sec = "open"
+            if (f ~ /SAE/) sec = "wpa3"
+            else if (f ~ /WPA2/ || f ~ /WPA-PSK/) sec = "wpa2"
+            else if (f ~ /WEP/) sec = "wep"
+            s = $5; gsub(/\t/, " ", s)
+            if (!(s in best) || p > best[s]) { best[s] = p; ssec[s] = sec }
+        }
+        END { for (s in best) printf "%d\t%s\t%s\n", best[s], s, ssec[s] }' \
+    | sort -t"$TAB" -k1,1rn | while IFS="$TAB" read -r p ssid sec; do
+        [ -n "$ssid" ] || continue
+        if [ "$ssid" = "$cur" ]; then a=1; else a=0; fi
+        if [ -f "$(ssid_file "$ssid")" ]; then c=1; else c=0; fi
+        printf '%s\t%d\t%s\t%d\t%d\n' "$ssid" "$p" "$sec" "$a" "$c"
+    done
+}
+
+wifi_connect() {
+    ssid=$1
+    valid_ssid "$ssid" || { echo 'SSID invalide' >&2; return 2; }
+    iface=$(wifi_iface) || { echo 'Aucune carte Wi-Fi détectée'; return 1; }
+    wpa_ensure "$iface" || { echo 'wpa_supplicant indisponible' >&2; return 1; }
+    IFS= read -r pass || pass=
+    sec=$(scan_security_of "$iface" "$ssid")
+    [ -n "$sec" ] || { [ -n "$pass" ] && sec=wpa2 || sec=open; }
+    ssid_e=$(printf '%s' "$ssid" | sed 's/\\/\\\\/g; s/"/\\"/g')
+    pass_e=$(printf '%s' "$pass" | sed 's/\\/\\\\/g; s/"/\\"/g')
+    id=$(wpa "$iface" add_network | tail -n 1)
+    wpa "$iface" set_network "$id" ssid "\"$ssid_e\"" >/dev/null
+    case "$sec" in
+        open)  wpa "$iface" set_network "$id" key_mgmt NONE >/dev/null ;;
+        wep)   wpa "$iface" set_network "$id" key_mgmt NONE >/dev/null
+               wpa "$iface" set_network "$id" wep_key0 "\"$pass_e\"" >/dev/null
+               wpa "$iface" set_network "$id" wep_tx_keyidx 0 >/dev/null ;;
+        wpa3)  wpa "$iface" set_network "$id" key_mgmt SAE >/dev/null
+               wpa "$iface" set_network "$id" psk "\"$pass_e\"" >/dev/null ;;
+        *)     wpa "$iface" set_network "$id" key_mgmt "WPA-PSK SAE" >/dev/null
+               wpa "$iface" set_network "$id" psk "\"$pass_e\"" >/dev/null ;;
+    esac
+    wpa "$iface" enable_network "$id" >/dev/null
+    wpa "$iface" select_network "$id" >/dev/null
+    i=0; ok=0
+    while [ $i -lt 25 ]; do
+        st=$(wpa "$iface" status 2>/dev/null | sed -n 's/^wpa_state=//p')
+        [ "$st" = "COMPLETED" ] && { ok=1; break; }
+        i=$((i + 1)); sleep 1
+    done
+    [ "$ok" = 1 ] || { echo "Association échouée (wpa_state=$st)" >&2; return 1; }
+    # Réseau connu persistant (0600, root) avec priorité = signal constaté.
+    umask 077
+    mkdir -p "$WIFI_DIR"
+    sig=$(wpa "$iface" scan_results 2>/dev/null | awk -F'\t' -v want="$ssid" '
+        $1 ~ /^[0-9A-Fa-f:]+$/ && NF >= 5 && $5 == want { s = $3 + 0; p = 2 * (s + 100);
+        if (p < 0) p = 0; if (p > 100) p = 100; if (p > best) best = p }
+        END { print (best ? best : 50) }')
+    f=$(ssid_file "$ssid")
+    tmp=$f.new
+    {
+        echo '# Ruxen OS — réseau Wi-Fi connu (secret inclus, fichier 0600)'
+        echo 'network={'
+        printf '    ssid="%s"\n' "$ssid_e"
+        case "$sec" in
+            open) echo '    key_mgmt=NONE' ;;
+            wep)  echo '    key_mgmt=NONE'; printf '    wep_key0="%s"\n' "$pass_e" ;;
+            wpa3) echo '    key_mgmt=SAE'; printf '    psk="%s"\n' "$pass_e" ;;
+            *)    echo '    key_mgmt=WPA-PSK SAE'; printf '    psk="%s"\n' "$pass_e" ;;
+        esac
+        echo "    priority=$sig"
+        echo '}'
+    } > "$tmp"
+    chmod 600 "$tmp"
+    mv "$tmp" "$f"
+    # DHCP après association ; sortie 0 seulement si une adresse IPv4 est obtenue.
+    [ -f "/run/udhcpc-$iface.pid" ] && kill "$(cat "/run/udhcpc-$iface.pid")" 2>/dev/null || :
+    rm -f "/run/udhcpc-$iface.pid"
+    dhcp_run -i "$iface" -n -q -T 5 -t 6 -s /etc/udhcpc.script -p "/run/udhcpc-$iface.pid" >/dev/null 2>&1 || :
+    if ip -4 address show dev "$iface" scope global 2>/dev/null | grep -q 'inet '; then
+        echo "Connecté à $ssid"
+        return 0
+    fi
+    echo "Association réussie mais aucune adresse IP obtenue" >&2
+    return 1
+}
+
+wifi_forget() {
+    ssid=$1
+    valid_ssid "$ssid" || return 2
+    iface=$(wifi_iface) || return 0
+    if wpa_ensure "$iface"; then
+        wpa "$iface" list_networks 2>/dev/null | awk -F'\t' -v want="$ssid" '$2 == want {print $1}' | while read -r id; do
+            [ -n "$id" ] && wpa "$iface" remove_network "$id" >/dev/null 2>&1 || :
+        done
+    fi
+    rm -f "$(ssid_file "$ssid")"
+    # Réseau en cours oublié : déconnexion, fin du bail DHCP, adresse libérée.
+    cur=$(wpa "$iface" status 2>/dev/null | sed -n 's/^ssid=//p')
+    if [ -z "$cur" ] || [ "$cur" = "$ssid" ]; then
+        wpa "$iface" disconnect >/dev/null 2>&1 || :
+        [ -f "/run/udhcpc-$iface.pid" ] && kill "$(cat "/run/udhcpc-$iface.pid")" 2>/dev/null || :
+        rm -f "/run/udhcpc-$iface.pid"
+        ip -4 address flush dev "$iface" 2>/dev/null || :
+    fi
+}
+
+wifi_power() {
+    case ${1:-} in
+        on)
+            rfkill unblock wifi 2>/dev/null || :
+            if iface=$(wifi_iface); then ip link set "$iface" up 2>/dev/null || :; fi
+            mkdir -p "$DATA"; echo on > "$DATA/wifi-power" ;;
+        off)
+            rfkill block wifi 2>/dev/null || :
+            if iface=$(wifi_iface); then ip link set "$iface" down 2>/dev/null || :; fi
+            mkdir -p "$DATA"; echo off > "$DATA/wifi-power" ;;
+        status)
+            if rfkill list wifi 2>/dev/null | grep -q 'Soft blocked: yes'; then echo off; else echo on; fi ;;
+        *) echo 'Usage : wifi-power on|off|status' >&2; return 2 ;;
+    esac
+}
+
+wifi_autostart() {
+    # Reconnexion automatique au réseau connu le plus prioritaire (et le plus fort).
+    [ -f "$DATA/wifi-power" ] && [ "$(cat "$DATA/wifi-power")" = off ] && return 0
+    iface=$(wifi_iface) || return 0
+    umask 077
+    mkdir -p "$WIFI_DIR" "$CTRL"
+    ip link set "$iface" up 2>/dev/null || :
+    boot=/run/ruxen-wpa-boot-$iface.conf
+    printf 'ctrl_interface=DIR=%s\nupdate_config=0\n' "$CTRL" > "$boot"
+    if ls "$WIFI_DIR"/*.conf >/dev/null 2>&1; then
+        for f in "$WIFI_DIR"/*.conf; do
+            p=$(sed -n 's/^    priority=//p' "$f" | head -n 1); echo "${p:-0} $f"
+        done | sort -rn | cut -d' ' -f2- | while read -r f; do cat "$f" >> "$boot"; done
+    elif [ -s "$DATA/wpa.conf" ]; then
+        # Ancien fichier unique (commande historique connect) : réutilisé tel quel.
+        grep -v '^ctrl_interface' "$DATA/wpa.conf" >> "$boot" || :
+    else
+        return 0
+    fi
+    wpa_supplicant -B -i "$iface" -c "$boot" -C "$CTRL" >/dev/null 2>&1 || :
+    i=0; ok=0
+    while [ $i -lt 30 ]; do
+        if wpa_cli -p "$CTRL" -i "$iface" ping >/dev/null 2>&1; then
+            st=$(wpa "$iface" status 2>/dev/null | sed -n 's/^wpa_state=//p')
+            [ "$st" = "COMPLETED" ] && { ok=1; break; }
+        fi
+        i=$((i + 1)); sleep 1
+    done
+    [ "$ok" = 1 ] || return 0
+    [ -f "/run/udhcpc-$iface.pid" ] && kill "$(cat "/run/udhcpc-$iface.pid")" 2>/dev/null || :
+    rm -f "/run/udhcpc-$iface.pid"
+    dhcp_run -i "$iface" -b -q -s /etc/udhcpc.script -p "/run/udhcpc-$iface.pid" >/dev/null 2>&1 &
+}
+
+# ---- état --------------------------------------------------------------------
+net_status() {
+    wifi=$(wifi_iface) || wifi=
+    cur=; sec=; ipaddr=; iface=none; type=none
+    if [ -n "$wifi" ]; then
+        if wpa_cli -p "$CTRL" -i "$wifi" ping >/dev/null 2>&1; then
+            cur=$(current_ssid "$wifi")
+            [ -n "$cur" ] && { iface=$wifi; type=wifi; sec=$(scan_security_of "$wifi" "$cur"); }
+        fi
+    fi
+    if [ "$type" = none ]; then
+        for net in /sys/class/net/*; do
+            n=${net##*/}
+            [ "$n" = lo ] && continue
+            [ -d "$net/wireless" ] && continue
+            if ip -4 address show dev "$n" scope global 2>/dev/null | grep -q 'inet '; then
+                iface=$n; type=ethernet; break
+            fi
+        done
+    fi
+    if [ "$type" = wifi ] || [ "$type" = ethernet ]; then
+        ipaddr=$(ip -4 address show dev "$iface" scope global 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -n 1)
+    fi
+    gw=$(ip route 2>/dev/null | sed -n 's/^default via \([0-9.]*\).*/\1/p' | head -n 1)
+    dns=$(awk '/^nameserver[[:space:]]/ {print $2; exit}' /etc/resolv.conf 2>/dev/null || :)
+    internet=0
+    if [ -n "$gw" ] && command -v curl >/dev/null 2>&1; then
+        curl --connect-timeout 4 --max-time 7 -fsI https://www.kernel.org/ >/dev/null 2>&1 && internet=1 || :
+    fi
+    if rfkill list wifi 2>/dev/null | grep -q 'Soft blocked: yes'; then wifipw=off; else wifipw=on; fi
+    echo "iface=$iface"
+    echo "type=$type"
+    echo "ssid=$cur"
+    echo "security=$sec"
+    echo "ip=$ipaddr"
+    echo "gateway=$gw"
+    echo "dns=$dns"
+    echo "internet=$internet"
+    echo "wifi=$wifipw"
+    echo "wifi_iface=$wifi"
+}
+
+# ---- VPN ---------------------------------------------------------------------
+vpn_list() {
+    mkdir -p "$VPN_DIR"
+    found=0
+    for f in "$VPN_DIR"/*.conf "$VPN_DIR"/*.ovpn; do
+        [ -f "$f" ] || continue
+        nom=${f##*/}; nom=${nom%.*}
+        case "$f" in *.conf) t=wireguard ;; *) t=openvpn ;; esac
+        a=0
+        if [ "$t" = wireguard ]; then
+            ip link show "$nom" >/dev/null 2>&1 && a=1
+        else
+            [ -f "/run/openvpn-$nom.pid" ] && kill -0 "$(cat "/run/openvpn-$nom.pid")" 2>/dev/null && a=1
+        fi
+        printf '%s\t%s\t%d\n' "$nom" "$t" "$a"
+        found=1
+    done
+    [ "$found" = 1 ] || echo '(aucun VPN importé)'
+}
+
+vpn_import() {
+    src=$1
+    case "$src" in
+        *.conf | *.ovpn) : ;;
+        *) echo 'Extension attendue : .conf (WireGuard) ou .ovpn (OpenVPN)' >&2; return 2 ;;
+    esac
+    [ -f "$src" ] || { echo "Fichier introuvable : $src" >&2; return 2; }
+    base=${src##*/}
+    valid_name "${base%.*}" || { echo 'Nom de fichier invalide' >&2; return 2; }
+    umask 077
+    mkdir -p "$VPN_DIR"
+    cp "$src" "$VPN_DIR/$base.new"
+    chmod 600 "$VPN_DIR/$base.new"
+    mv "$VPN_DIR/$base.new" "$VPN_DIR/$base"
+    echo "VPN importé : ${base%.*}"
+}
+
+vpn_up() {
+    nom=$1; valid_name "$nom" || return 2
+    if [ -f "$VPN_DIR/$nom.conf" ]; then
+        command -v wg-quick >/dev/null 2>&1 || { echo 'wg-quick absent (paquet wireguard-tools)' >&2; return 1; }
+        wg-quick up "$VPN_DIR/$nom.conf"
+    elif [ -f "$VPN_DIR/$nom.ovpn" ]; then
+        command -v openvpn >/dev/null 2>&1 || { echo 'openvpn absent' >&2; return 1; }
+        mkdir -p /data/log
+        openvpn --config "$VPN_DIR/$nom.ovpn" --daemon --writepid "/run/openvpn-$nom.pid" \
+            --log "/data/log/openvpn-$nom.log" --verb 3
+    else
+        echo "VPN inconnu : $nom" >&2; return 2
+    fi
+}
+
+vpn_down() {
+    nom=$1; valid_name "$nom" || return 2
+    if [ -f "$VPN_DIR/$nom.conf" ]; then
+        wg-quick down "$VPN_DIR/$nom.conf" 2>/dev/null || :
+    elif [ -f "/run/openvpn-$nom.pid" ]; then
+        kill "$(cat "/run/openvpn-$nom.pid")" 2>/dev/null || :
+        rm -f "/run/openvpn-$nom.pid"
+    fi
+}
+
+vpn_remove() {
+    nom=$1; valid_name "$nom" || return 2
+    vpn_down "$nom" || :
+    rm -f "$VPN_DIR/$nom.conf" "$VPN_DIR/$nom.ovpn"
+}
+
+# ---- Tor ---------------------------------------------------------------------
+TOR_RC=/run/ruxen-torrc
+tor_cmd() {
+    case ${1:-} in
+        on)
+            command -v tor >/dev/null 2>&1 || { echo 'tor absent (paquet tor)' >&2; return 1; }
+            if [ -f /run/ruxen-tor.pid ] && kill -0 "$(cat /run/ruxen-tor.pid)" 2>/dev/null; then
+                echo 'Tor déjà actif'; return 0
+            fi
+            umask 077
+            mkdir -p "$DATA/tor" /data/log
+            printf 'SocksPort 127.0.0.1:9050\nDataDirectory %s/tor\nPidFile /run/ruxen-tor.pid\nLog notice file /data/log/tor.log\n' "$DATA" > "$TOR_RC"
+            tor -f "$TOR_RC" --quiet >/dev/null 2>&1 &
+            echo on > "$DATA/tor-enabled"
+            echo 'Tor démarré (SOCKS 127.0.0.1:9050)'
+            ;;
+        off)
+            [ -f /run/ruxen-tor.pid ] && kill "$(cat /run/ruxen-tor.pid)" 2>/dev/null || :
+            rm -f /run/ruxen-tor.pid
+            echo off > "$DATA/tor-enabled" 2>/dev/null || :
+            echo 'Tor arrêté'
+            ;;
+        status)
+            if [ -f /run/ruxen-tor.pid ] && kill -0 "$(cat /run/ruxen-tor.pid)" 2>/dev/null; then
+                echo 'actif=1 socks=127.0.0.1:9050'
+            else
+                echo 'actif=0'
+            fi
+            ;;
+        *) echo 'Usage : tor on|off|status' >&2; return 2 ;;
+    esac
+}
+
+# ---- pare-feu (nftables) ------------------------------------------------------
+firewall_cmd() {
+    case ${1:-} in
+        on)
+            command -v nft >/dev/null 2>&1 || { echo 'nft absent (paquet nftables)' >&2; return 1; }
+            nft -f - <<'NFT'
+flush ruleset
+table inet ruxen_filter {
+    chain input {
+        type filter hook input priority filter; policy drop;
+        iifname "lo" accept
+        ct state invalid drop
+        ct state established,related accept
+        udp dport 67 accept
+        icmp type { destination-unreachable, time-exceeded, parameter-problem, echo-request } accept
+        ip6 nexthdr icmpv6 accept
+    }
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+    }
+    chain output {
+        type filter hook output priority filter; policy accept;
+    }
+}
+NFT
+            mkdir -p "$DATA"; echo on > "$DATA/firewall"
+            echo 'Pare-feu actif : entrant bloqué sauf loopback, établies, DHCP et ICMP'
+            ;;
+        off)
+            nft flush ruleset 2>/dev/null || :
+            mkdir -p "$DATA"; echo off > "$DATA/firewall"
+            echo 'Pare-feu désactivé'
+            ;;
+        status)
+            if nft list ruleset 2>/dev/null | grep -q 'table inet ruxen_filter'; then echo on; else echo off; fi ;;
+        *) echo 'Usage : firewall on|off|status' >&2; return 2 ;;
+    esac
+}
+
+# ---- Bluetooth (bluez) --------------------------------------------------------
+bt_cmd() {
+    command -v bluetoothctl >/dev/null 2>&1 || { echo 'bluetoothctl absent (paquet bluez)' >&2; return 1; }
+    case ${1:-} in
+        power)
+            case ${2:-} in on | off) bluetoothctl power "$2" >/dev/null 2>&1 ;; *) return 2 ;; esac ;;
+        scan)
+            case ${2:-} in on | off) bluetoothctl scan "$2" >/dev/null 2>&1 ;; *) return 2 ;; esac ;;
+        status)
+            if bluetoothctl show 2>/dev/null | grep -q 'Controller'; then
+                echo "adapter=oui"
+                bluetoothctl show 2>/dev/null | grep -q 'Powered: yes' && echo 'power=on' || echo 'power=off'
+            else
+                echo 'adapter=non'
+            fi ;;
+        devices)
+            bluetoothctl devices Paired 2>/dev/null | awk -F' ' 'NF >= 3 { mac = $2; $1 = ""; $2 = ""; sub(/^  /, ""); print mac "\t" $0 }' ;;
+        pair)
+            valid_mac "${2:-}" || return 2
+            bluetoothctl pair "$2" ;;
+        remove)
+            valid_mac "${2:-}" || return 2
+            bluetoothctl remove "$2" >/dev/null 2>&1 ;;
+        *) echo 'Usage : bluetooth power|scan on|off | status | devices | pair|remove MAC' >&2; return 2 ;;
+    esac
+}
+
+# ---- Ethernet (historique, inchangé) ----------------------------------------
+ethernet_cmd() {
+    mode=${2:-}; iface=${3:-}; address=${4:-}; gateway=${5:-}; dns=${6:-}
+    case "$iface" in '' | *[!a-zA-Z0-9_.-]*) return 2 ;; esac
+    [ -d "/sys/class/net/$iface" ] && [ ! -d "/sys/class/net/$iface/wireless" ] || return 2
+    case "$mode" in
+        dhcp) : ;;
+        manual)
+            case "$address" in *.*.*.*/*) : ;; *) return 2 ;; esac
+            for value in "$gateway" "$dns"; do case "$value" in *.*.*.*) : ;; *) return 2 ;; esac; done ;;
+        *) return 2 ;;
+    esac
+    umask 077; mkdir -p "$DATA"
+    printf '%s\n%s\n%s\n%s\n%s\n' "$mode" "$iface" "$address" "$gateway" "$dns" > "$DATA/ethernet.conf.new"
+    mv "$DATA/ethernet.conf.new" "$DATA/ethernet.conf"
+    exec "$0" apply-ethernet
+}
+
+apply_ethernet() {
+    [ -f "$DATA/ethernet.conf" ] || return 0
+    { IFS= read -r mode; IFS= read -r iface; IFS= read -r address; IFS= read -r gateway; IFS= read -r dns; } < "$DATA/ethernet.conf"
+    [ -d "/sys/class/net/$iface" ] || return 1
+    ip link set "$iface" up
+    [ -f "/run/udhcpc-$iface.pid" ] && kill "$(cat "/run/udhcpc-$iface.pid")" 2>/dev/null || :
+    ip -4 addr flush dev "$iface"
+    if [ "$mode" = dhcp ]; then
+        dhcp_run -i "$iface" -b -s /etc/udhcpc.script -p "/run/udhcpc-$iface.pid" >/dev/null 2>&1 &
+    else
+        ip address add "$address" dev "$iface"
+        ip route replace default via "$gateway" dev "$iface"
+        printf 'nameserver %s\n' "$dns" > /etc/resolv.conf
+    fi
+}
+
+case "$mode" in
+    status)          net_status ;;
+    scan | wifi-list) wifi_list ;;
+    connect | wifi-connect)
+        [ $# -ge 2 ] || { echo 'Usage : wifi-connect <ssid> (mot de passe sur stdin)' >&2; exit 2; }
+        wifi_connect "$2" ;;
+    wifi-forget)     [ $# -ge 2 ] || exit 2; wifi_forget "$2" ;;
+    wifi-power)      wifi_power "${2:-}" ;;
+    wifi-autostart)  wifi_autostart ;;
+    vpn-list)        vpn_list ;;
+    vpn-import)      [ $# -ge 2 ] || exit 2; vpn_import "$2" ;;
+    vpn-up)          [ $# -ge 2 ] || exit 2; vpn_up "$2" ;;
+    vpn-down)        [ $# -ge 2 ] || exit 2; vpn_down "$2" ;;
+    vpn-remove)      [ $# -ge 2 ] || exit 2; vpn_remove "$2" ;;
+    tor)             tor_cmd "${2:-}" ;;
+    firewall)        firewall_cmd "${2:-}" ;;
+    bluetooth)       bt_cmd "${2:-}" "${3:-}" ;;
+    ethernet)        ethernet_cmd "$@" ;;
+    apply-ethernet)  apply_ethernet ;;
+    *) echo 'Commande réseau inconnue' >&2; exit 2 ;;
+esac

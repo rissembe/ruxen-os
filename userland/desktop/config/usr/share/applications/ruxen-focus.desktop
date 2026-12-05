@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Concentration
+Exec=ruxen-focus
+Icon=ruxen-focus
+Terminal=false
+Categories=Utility;

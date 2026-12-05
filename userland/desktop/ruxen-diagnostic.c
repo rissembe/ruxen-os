@@ -1,0 +1,7 @@
+#include <gtk/gtk.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static void copy(GtkButton*b,gpointer p){(void)b;gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD),p,-1);}
+static void open_dir(GtkButton*b,gpointer p){(void)b;(void)p;g_spawn_command_line_async("xdg-open /data/log/crash",NULL);}
+int main(int argc,char**argv){if(argc!=2||g_str_has_prefix(argv[1],"/data/log/crash/")==FALSE)return 2;gchar *content=NULL;gsize length=0;if(!g_file_get_contents(argv[1],&content,&length,NULL))return 1;gtk_init(&argc,&argv);GtkWidget*d=gtk_dialog_new_with_buttons("Diagnostic Ruxen",NULL,0,"Fermer",GTK_RESPONSE_CLOSE,NULL);GtkWidget*area=gtk_dialog_get_content_area(GTK_DIALOG(d));GtkWidget*title=gtk_label_new("Une application s’est arrêtée");GtkWidget*detail=gtk_label_new(content);gtk_label_set_selectable(GTK_LABEL(detail),TRUE);gtk_label_set_line_wrap(GTK_LABEL(detail),TRUE);gtk_box_pack_start(GTK_BOX(area),title,FALSE,FALSE,8);gtk_box_pack_start(GTK_BOX(area),detail,FALSE,FALSE,8);GtkWidget*c=gtk_button_new_with_label("Copier les détails"),*o=gtk_button_new_with_label("Ouvrir le dossier");g_signal_connect(c,"clicked",G_CALLBACK(copy),content);g_signal_connect(o,"clicked",G_CALLBACK(open_dir),NULL);gtk_box_pack_start(GTK_BOX(area),c,FALSE,FALSE,4);gtk_box_pack_start(GTK_BOX(area),o,FALSE,FALSE,4);gtk_widget_show_all(d);gtk_dialog_run(GTK_DIALOG(d));gtk_widget_destroy(d);g_free(content);return 0;}

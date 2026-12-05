@@ -1,0 +1,22 @@
+#!/bin/sh
+# Appelé par udhcpc : applique le bail DHCP (adresse, route, DNS)
+case "$1" in
+deconfig)
+    ifconfig "$interface" 0.0.0.0
+    ;;
+bound|renew)
+    ifconfig "$interface" "$ip" netmask "${subnet:-255.255.255.0}"
+    while route del default gw 0.0.0.0 dev "$interface" 2>/dev/null; do :; done
+    for r in $router; do route add default gw "$r" dev "$interface"; done
+    # DNS : seulement si le bail en fournit (sinon on garderait un système sans
+    # résolution, par ex. un Wi-Fi local sans Internet à côté de l'Ethernet).
+    if [ -n "$dns" ]; then
+        umask 022
+        tmp=/etc/resolv.conf.dhcp.$$
+        for d in $dns; do echo "nameserver $d"; done > "$tmp"
+        chmod 644 "$tmp"
+        cat "$tmp" > /etc/resolv.conf && rm -f "$tmp"
+    fi
+    echo "Réseau : $interface = $ip (passerelle : $router)"
+    ;;
+esac

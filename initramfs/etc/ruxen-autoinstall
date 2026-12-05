@@ -1,0 +1,40 @@
+#!/bin/sh
+# Test QEMU seulement : nécessite à la fois la cmdline et les réponses en tmpfs.
+set -eu
+umask 077
+grep -Eq '(^| )ruxen.autoinstall=1( |$)' /proc/cmdline || { echo 'ERROR autoinstall non autorisé par la cmdline'; exit 1; }
+answers=/run/ruxen-answers
+[ -f "$answers" ] || { echo 'ERROR /run/ruxen-answers absent'; exit 1; }
+disk= user= host= locale= keyboard= password= confirmed=
+settings_v2=0
+encrypt=0
+phrase=
+lang= keyboard_layout= keyboard_variant= timezone=Europe/Paris autologin=0 fullname= initials= avatar=0
+while IFS='=' read -r key value; do
+    case "$key" in lang|keyboard_layout|keyboard_variant|timezone|autologin|fullname|initials|avatar) settings_v2=1;; encrypt|phrase) settings_v2=1;; esac
+    case "$key" in
+        disk) disk=$value;; user) user=$value;; host) host=$value;;
+        locale) locale=$value;; keyboard) keyboard=$value;; password) password=$value;;
+        confirmed) confirmed=$value;; encrypt) encrypt=$value;; phrase) phrase=$value;;
+        lang) lang=$value;; keyboard_layout) keyboard_layout=$value;;
+        keyboard_variant) keyboard_variant=$value;; timezone) timezone=$value;;
+        autologin) autologin=$value;; fullname) fullname=$value;;
+        initials) initials=$value;; avatar) avatar=$value;;
+    esac
+done < "$answers"
+[ -n "$disk" ] && [ -n "$user" ] && [ -n "$password" ] || { echo 'ERROR réponses incomplètes'; exit 1; }
+[ "$confirmed" = yes ] || { echo 'ERROR confirmation absente'; exit 1; }
+check=$(/bin/ruxen-disk-check --check "$disk") || { echo 'ERROR disque indisponible'; exit 1; }
+sectors=${check##* }
+# Le backend refait toutes les vérifications avant le premier sgdisk.
+if [ "$settings_v2" = 1 ]; then
+    if [ -z "$lang" ]; then
+        case "${locale:-0}" in 0) lang=fr_FR.UTF-8;; 1) lang=en_US.UTF-8;; 2) lang=es_ES.UTF-8;; 3) lang=de_DE.UTF-8;; 4) lang=pt_PT.UTF-8;; 5) lang=it_IT.UTF-8;; 6) lang=nl_NL.UTF-8;; 7) lang=sv_SE.UTF-8;; esac
+    fi
+    if [ -z "$keyboard_layout" ]; then
+        case "${keyboard:-0}" in 0) keyboard_layout=fr;; 1) keyboard_layout=us;; 2) keyboard_layout=de;; esac
+    fi
+    { printf '%s\n' "$password"; [ "$encrypt" != 1 ] || printf '%s\n' "$phrase"; } | /etc/ruxen-install --install "$disk" "$user" "$host" "${locale:-0}" "${keyboard:-0}" --confirmed "$sectors" --settings "${lang:-fr_FR.UTF-8}" "${keyboard_layout:-fr}" "$keyboard_variant" "$timezone" "$autologin" "${fullname:-$user}" "$initials" "$avatar" --encrypt "$encrypt"
+else
+    printf '%s\n' "$password" | /etc/ruxen-install --install "$disk" "$user" "$host" "$locale" "$keyboard" --confirmed "$sectors"
+fi

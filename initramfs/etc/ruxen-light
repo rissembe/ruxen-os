@@ -1,0 +1,54 @@
+#!/bin/sh
+# Réglages utilisateur uniquement ; zram reste du ressort de ruxen-admin.
+set -eu
+[ "$(id -u)" != 0 ] || { echo 'Lancez le mode léger depuis votre session personnelle.' >&2; exit 1; }
+mode=${1:-status}
+case "$mode" in status|on|off|auto) ;; *) echo 'Usage : ruxen-light status|on|off|auto' >&2; exit 2;; esac
+config=${XDG_CONFIG_HOME:-$HOME/.config}/ruxen
+mkdir -p "$config"
+umask 077
+file=$config/desktop.ini
+state=$config/light.ini
+memory=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+available=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+recommended=0
+# Deux cœurs : indicateur prudent, pas un benchmark de vitesse.
+[ "$memory" -gt 4194304 ] && [ "$cpus" -gt 2 ] || recommended=1
+if [ "$mode" = status ]; then
+    echo "recommended=$recommended"
+    echo "available_kib=$available"
+    if [ -f "$state" ]; then cat "$state"; else echo 'enabled=0'; fi
+    exit
+fi
+if [ "$mode" = auto ]; then
+    # Respecter un choix manuel, y compris « désactivé ».
+    [ ! -f "$state" ] || exit 0
+    [ "$recommended" = 1 ] || exit 0
+    mode=on
+fi
+[ -f "$file" ] || printf '[Desktop]\n' > "$file"
+if [ "$mode" = off ] && [ ! -f "$state" ]; then exit 0; fi
+work=$(mktemp -d "$config/.light.XXXXXX")
+trap 'rm -rf "$work"' EXIT HUP INT TERM
+# Sauvegarde des seules clés touchées ; ne pas annuler les autres réglages.
+if [ "$mode" = on ] && { [ ! -f "$state" ] || ! grep -q '^enabled=1$' "$state"; }; then
+    awk '/^\[/ {in_desktop=($0=="[Desktop]")} in_desktop && /^(effects-shadows|effects-transparency|effects-animations|welcome-animation|thumbnails-limit)=/ {print}' "$file" > "$config/light-restore.ini"
+fi
+if [ "$mode" = on ]; then
+    printf 'effects-shadows=0\neffects-transparency=0\neffects-animations=0\nwelcome-animation=off\nthumbnails-limit=16\n' > "$work/keys"
+else
+    [ ! -f "$config/light-restore.ini" ] || cp "$config/light-restore.ini" "$work/keys"
+    touch "$work/keys"
+fi
+awk 'FNR==NR {keys=keys $0 "\n";next} /^\[/ {if(section && !done){printf "%s",keys;done=1} section=($0=="[Desktop]");if(section) found=1} section && /^(effects-shadows|effects-transparency|effects-animations|welcome-animation|thumbnails-limit)=/ {next} {print} END {if(!found) print "[Desktop]";if(!done) printf "%s",keys}' "$work/keys" "$file" > "$work/desktop.ini"
+# FNR==NR ne distingue pas un premier fichier vide : fournir une ligne neutre.
+if [ ! -s "$work/keys" ]; then
+    awk '/^\[/ {section=($0=="[Desktop]")} section && /^(effects-shadows|effects-transparency|effects-animations|welcome-animation|thumbnails-limit)=/ {next} {print}' "$file" > "$work/desktop.ini"
+fi
+mv "$work/desktop.ini" "$file"
+enabled=0; [ "$mode" != on ] || enabled=1
+printf 'enabled=%s\nbefore_kib=%s\n' "$enabled" "$available" > "$work/state"
+mv "$work/state" "$state"
+/usr/bin/ruxen-admin light zram "$mode" >/dev/null 2>&1 || true
+printf 'Mode léger %s. Les effets seront appliqués à la prochaine ouverture de session.\n' "$mode"

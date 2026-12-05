@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Caméra
+Comment=Prendre des photos et enregistrer des vidéos
+Exec=ruxen-camera
+Icon=ruxen-camera
+Categories=AudioVideo;Video;Photography;
+Terminal=false
+StartupNotify=true

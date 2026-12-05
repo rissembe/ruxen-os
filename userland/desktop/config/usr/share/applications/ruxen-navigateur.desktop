@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Navigateur Ruxen
+GenericName=Navigateur web
+Comment=Naviguer sur le Web avec extensions, bloqueur et outils de développement
+Exec=ruxen-navigateur %U
+Icon=ruxen-navigateur
+StartupWMClass=navigateur-ruxen
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
