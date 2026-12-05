@@ -34,3 +34,46 @@ Les composants tiers (polices, clé publique Flathub…) gardent leur propre lic
 Les fichiers publiés avant l'ajout de cette licence restent couverts, pour ceux qui les ont déjà obtenus, par la licence de l'époque. Le nom et le logo n'ont, eux, jamais été couverts par la licence du code (voir [`TRADEMARKS.md`](TRADEMARKS.md)).
 
 Pour toute demande d'autorisation, ouvrez une *issue* sur le dépôt.
+
+---
+
+## 🇬🇧 English version
+
+*In case of difference, the French version above prevails.*
+
+# Ruxen visuals license
+
+© 2026 Russel (RC Tech). **All rights reserved.**
+
+## Files covered
+
+From the repository version containing this file, this license applies to the following items and replaces the GPL-3.0 for them:
+
+- screenshots and presentation images (`docs/captures/`, `docs/**/captures/`, `docs/design/`);
+- the logo and its variants (`userland/desktop/assets/ruxen-logo*`, `logo-felin-source.png`);
+- Ruxen app icons (`userland/desktop/assets/ruxen-*.svg`, `folder-*.svg`);
+- wallpapers (`userland/desktop/assets/wallpaper.png`, `aurore.svg`, `dunes.svg`, `userland/desktop/assets/wallpapers/`);
+- the boot screen and its images (`userland/desktop/assets/installer.ppm`);
+- Ruxen system sounds, once they are added.
+
+Third-party components (fonts, Flathub public key…) keep their own license: see [`THIRD_PARTY.md`](THIRD_PARTY.md).
+
+## What you may do
+
+- look at these visuals and share them **with a link to this repository**;
+- reproduce them **unmodified** to talk about Ruxen (article, video, review, presentation), crediting "Ruxen OS";
+- use them in an **unmodified** Ruxen built from this repository.
+
+## Forbidden without written permission
+
+- modifying them, cropping them to remove the name, or making derivative works;
+- using them in another system, app, theme or product;
+- using them to reproduce or imitate the Ruxen interface;
+- selling them or using them commercially;
+- using them to train or fine-tune an artificial intelligence model, or to generate images or interfaces imitating Ruxen.
+
+## Earlier versions
+
+Files published before this license was added remain covered, for those who already obtained them, by the license of that time. The name and logo were never covered by the code license (see [`TRADEMARKS.md`](TRADEMARKS.md)).
+
+For any permission request, open an issue on the repository.

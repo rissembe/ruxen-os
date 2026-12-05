@@ -38,3 +38,46 @@ Signez aussi chaque commit avec `git commit -s` (ligne `Signed-off-by`).
 ---
 
 *Ce texte s'inspire des accords de contribution courants des projets libres. Il pourra être révisé par un juriste ; la version applicable est celle en vigueur au moment de votre contribution.*
+
+---
+
+## 🇬🇧 English version
+
+*In case of difference, the French version above prevails.*
+
+# Individual Contributor License Agreement (CLA)
+
+This agreement applies to any contribution (code, documentation, translation, image, sound, design…) offered to the **Ruxen OS** project, whose author and maintainer is Russel (RC Tech), hereafter "the Maintainer".
+
+## 1. You remain the author
+
+You keep your copyright on your contribution. This agreement does not take it away.
+
+## 2. License you grant
+
+You grant the Maintainer, worldwide and for the full term of the rights, a **non-exclusive, free, irrevocable and transferable** license, with the right to sublicense, to reproduce, modify, adapt, publish, distribute and exploit your contribution, **under the license of their choice**: the public repository's GPL-3.0-or-later, another free license, or a non-free license (for example for a commercial edition or for the unpublished parts of Ruxen).
+
+## 3. Patents
+
+If your contribution implements a patent you own or control, you grant the Maintainer and Ruxen users a free and irrevocable license on that patent, limited to your contribution as integrated into Ruxen.
+
+## 4. Your warranties
+
+You certify that:
+
+- the contribution is your original creation, or you have the right to submit it under these terms;
+- if your employer or a client has rights on your work, they have agreed;
+- the contribution contains no code, image or text copied from another project without stating its source and license;
+- the contribution contains no password, key or personal data of a third party.
+
+## 5. Name and identity
+
+This agreement grants you no rights to the "Ruxen" name, its logo or its visual identity (see [`TRADEMARKS.md`](TRADEMARKS.md)).
+
+## 6. How to sign
+
+In your first pull request, add this comment:
+
+> I have read the Ruxen OS contributor agreement (CLA.md) and I accept it for all my present and future contributions to this project.
+
+Also sign each commit with `git commit -s` (`Signed-off-by` line).

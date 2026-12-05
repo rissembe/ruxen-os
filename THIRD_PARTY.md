@@ -26,3 +26,36 @@ Ruxen OS s'appuie sur des logiciels libres. Chacun garde sa propre licence : la 
 ## Obligations pour les images distribuées
 
 Quand Ruxen distribuera des images, il fournira, pour les composants GPL et LGPL, le code source correspondant ou une offre écrite d'y accéder, avec nos éventuelles modifications (configuration du noyau incluse). Voir [`docs/licences-et-identite.md`](docs/licences-et-identite.md).
+
+---
+
+## 🇬🇧 English version
+
+# Third-party components
+
+Ruxen OS relies on free software. Each component keeps its own license: Ruxen's code license (GPL-3.0-or-later, [`LICENSE`](LICENSE)) does not apply to them. Built images contain the full inventory of these components, with their license texts (`/usr/share/doc/*/copyright`, and `packages.tsv` produced at build time).
+
+## Included in this repository
+
+| Component | Location | License |
+|---|---|---|
+| Rasterized glyphs of the Lato font | `userland/setup/ruxen-font.h` | SIL Open Font License 1.1 |
+| Flathub public signing key | `userland/desktop/assets/flathub.gpg` | Public data (Flathub) |
+| Linux kernel configuration | `kernel/config-aarch64-v6.12.99` | GPL-2.0 (like the kernel) |
+
+## Downloaded at build time (not in the repository)
+
+| Component | Role | License |
+|---|---|---|
+| Linux kernel 6.12 | System kernel | GPL-2.0-only with syscall exception |
+| Debian bookworm libraries (GTK3, Mesa, GStreamer, Xorg, glibc…) | Temporary libraries, gradually replaced by the Ruxen Forge ([`docs/base-ruxen.md`](docs/base-ruxen.md)) | Each package's own license (GPL, LGPL, MIT, BSD…) |
+| Electron 45 (Chromium) | Ruxen Browser engine | MIT, BSD-3-Clause and Chromium licenses |
+| `@ghostery/adblocker*` | Browser ad blocker | MPL-2.0 |
+| `electron-chrome-extensions`, `electron-chrome-web-store` | Chrome extensions in the browser | MIT |
+| Manrope font | Interface titles | SIL Open Font License 1.1 |
+| JetBrains Mono font | Terminal and code | SIL Open Font License 1.1 |
+| LibreOffice, VLC | Apps included in the image | MPL-2.0 / GPL-2.0+ |
+
+## Obligations for distributed images
+
+When Ruxen distributes images, it will provide, for GPL and LGPL components, the corresponding source code or a written offer to access it, with any changes we made (kernel configuration included). See [`docs/licences-et-identite.md`](docs/licences-et-identite.md).
