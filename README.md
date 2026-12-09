@@ -18,6 +18,20 @@
   <i><b>Version 0.3 "Horizon"</b> · under active development · x86-64 and aarch64</i>
 </p>
 
+## Ruxen OS en action · Ruxen OS in action
+
+En 29 secondes, découvrez le bureau de Ruxen OS : ouvrez un dossier, parcourez les réglages de mise à jour et explorez l’îlot dynamique et le centre de contrôle. Les séquences du bureau ont été filmées dans le laboratoire Tour 5 ; le navigateur est présenté sous forme de prototype interactif.
+
+> A 29-second look at the Ruxen OS desktop: open a folder, explore update settings, and discover the Dynamic Island and Control Center. The desktop footage was recorded in the Tour 5 lab; the browser is shown as an interactive prototype.
+
+<p align="center">
+  <a href="docs/media/ruxen-os-demo.mp4"><img src="docs/media/ruxen-os-demo.jpg" width="760" alt="Voir la démonstration de Ruxen OS (29 s) / Watch the Ruxen OS demo (29 s)"></a>
+</p>
+
+<p align="center">
+  <a href="docs/media/ruxen-os-demo.mp4?raw=true"><b>Voir ou télécharger la vidéo (MP4) · Watch or download the video</b></a>
+</p>
+
 <p align="center">
   <img src="docs/captures/snap-split.png" width="760" alt="Bureau Ruxen : deux fenêtres côte à côte / Ruxen desktop: two windows side by side">
 </p>
