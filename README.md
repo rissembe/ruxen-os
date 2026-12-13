@@ -5,12 +5,12 @@
 <h1 align="center">Ruxen OS</h1>
 
 <p align="center">
-  Un système d'exploitation de bureau libre et complet, construit de zéro <b>autour du noyau Linux</b> :<br>
-  son propre démarrage, son propre bureau, ses propres applications.<br>
-  <b>Et son propre noyau, Ruxen Native, est en cours de développement</b> pour une version entièrement autonome.<br><br>
-  <i>A free and complete desktop operating system, built from scratch <b>around the Linux kernel</b>:<br>
-  its own boot, its own desktop, its own apps.<br>
-  <b>And its own kernel, Ruxen Native, is under development</b> for a fully standalone version.</i>
+  Un système d'exploitation de bureau complet, construit de zéro :<br>
+  son propre démarrage, son propre bureau, ses propres applications,<br>
+  <b>et désormais son propre noyau, Ruxen Native.</b> Le développement de la version Linux est arrêté.<br><br>
+  <i>A complete desktop operating system, built from scratch:<br>
+  its own boot, its own desktop, its own apps,<br>
+  <b>and now its own kernel, Ruxen Native.</b> Development of the Linux version has stopped.</i>
 </p>
 
 <p align="center">
@@ -68,6 +68,21 @@ Objectifs : rapide, léger (système installé ≈ 2,2 Go) et simple à utiliser
 | <img src="docs/captures/launcher.png" alt="Lanceur / Launcher"> | <img src="docs/captures/settings-sombre.png" alt="Paramètres en mode sombre / Settings in dark mode"> |
 | <img src="docs/captures/terminal.png" alt="Terminal"> | <img src="docs/captures/tasks.png" alt="Gestionnaire des tâches / Task Manager"> |
 | <img src="docs/captures/language.png" alt="Installateur / Installer"> | |
+
+## Nouvelle version, 13 décembre 2026 · New version, December 13, 2026
+
+Ces captures montrent la nouvelle version du bureau Ruxen : verre liquide flouté, dock en trois styles (îlots, minimal avec aile, barre large), widgets détachables, Paramètres et nouvel explorateur Fichiers. **Cette version est préparée pour le noyau Ruxen Native.** J'ai arrêté le développement de la version construite autour du noyau Linux.
+> These screenshots show the new version of the Ruxen desktop: blurred liquid glass, a dock in three styles (islands, minimal with wing, wide bar), detachable widgets, Settings and the new Files explorer. **This version is prepared for the Ruxen Native kernel.** I have stopped developing the version built around the Linux kernel.
+
+**Le code publié dans ce dépôt n'est pas à jour** : il correspond à l'ancienne version Linux et le code de cette nouvelle version n'est pas publié. Pour l'essayer, collaborer ou poser une question, **contactez-moi** : ouvrez une [*issue*](https://github.com/rissembe/ruxen-os/issues) ou écrivez-moi depuis mon profil GitHub.
+> **The code in this repository is not up to date**: it matches the former Linux version, and the code of this new version is not published. To try it, collaborate or ask a question, **get in touch**: open an [issue](https://github.com/rissembe/ruxen-os/issues) or contact me through my GitHub profile.
+
+| | |
+|---|---|
+| <img src="docs/captures/decembre-13/bureau-verre-sombre.png" alt="Bureau en verre liquide, thème sombre / Liquid glass desktop, dark theme"> | <img src="docs/captures/decembre-13/bureau-verre-clair.png" alt="Bureau en verre liquide, thème clair / Liquid glass desktop, light theme"> |
+| <img src="docs/captures/decembre-13/fichiers.png" alt="Explorateur Fichiers / Files explorer"> | <img src="docs/captures/decembre-13/parametres-apparence.png" alt="Paramètres, Apparence / Settings, Appearance"> |
+
+<p align="center"><img src="docs/captures/decembre-13/dock-trois-styles.png" width="760" alt="Le dock en trois styles, sombre et clair / The dock in three styles, dark and light"></p>
 
 ## Ruxen aujourd'hui (décembre 2026) · Ruxen today (December 2026)
 
@@ -162,8 +177,8 @@ Ruxen OS a démarré **jusqu'au bureau sur un vrai PC portable x86-64** (décemb
 
 ## Ruxen Native : le noyau maison (en développement) · Ruxen Native: the homemade kernel (in development)
 
-Ruxen OS est aujourd'hui construit **autour du noyau Linux**, et c'est la version utilisable. En parallèle, je développe **Ruxen Native**, un noyau écrit de zéro (aucune ligne de Linux), pour offrir à terme une version de Ruxen **entièrement autonome**.
-> Ruxen OS is built today **around the Linux kernel**, and that is the usable version. In parallel, I am developing **Ruxen Native**, a kernel written from scratch (not a single line of Linux), to eventually offer a **fully standalone** Ruxen.
+Ruxen OS passe sur **Ruxen Native**, un noyau écrit de zéro (aucune ligne de Linux), pour une version de Ruxen **entièrement autonome**. J'ai arrêté le développement de la version construite autour du noyau Linux ; le code Linux publié ici n'est plus mis à jour.
+> Ruxen OS is moving to **Ruxen Native**, a kernel written from scratch (not a single line of Linux), for a **fully standalone** Ruxen. I have stopped developing the version built around the Linux kernel; the Linux code published here is no longer updated.
 
 - **Indépendant** : sa propre interface d'appels système, en C, Rust et assembleur x86-64 ; démarrage UEFI ou BIOS.
   > **Independent**: its own system call interface, in C, Rust and x86-64 assembly; UEFI or BIOS boot.
