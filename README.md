@@ -192,8 +192,8 @@ Ruxen OS passe sur **Ruxen Native**, un noyau écrit de zéro (aucune ligne de L
   > **Planned compatibility**: "personalities" to run Linux apps (realistic in the short term), then Windows and macOS (under study).
 - **Démarrage soigné** : au démarrage, aucun texte : on voit directement le logo Ruxen et tout se passe en arrière-plan, comme sur macOS ou Windows (le journal reste disponible avec `ruxen.verbose` ou sur le port série).
   > **Clean boot**: no text at startup: you see the Ruxen logo right away and everything happens in the background, like on macOS or Windows (the log is still available with `ruxen.verbose` or on the serial port).
-- **Honnêteté** : pas encore testé sur du matériel réel, pas d'accélération graphique, pas de Wi-Fi. Le code de Ruxen Native n'est pas publié.
-  > **Honesty**: not yet tested on real hardware, no graphics acceleration, no Wi-Fi. The Ruxen Native code is not published.
+- Attention, le noyau et son système tournent encore sur une machine virtuelle et n'ont pas encore été testés sur une vraie machine. Il n'y a pas encore d'accélération graphique ni de Wi-Fi, et le code de Ruxen Native n'est pas publié.
+  > Note that the kernel and its system still run in a virtual machine and have not yet been tested on a real computer. There is no graphics acceleration or Wi-Fi yet, and the Ruxen Native code is not published.
 
 | | |
 |---|---|
