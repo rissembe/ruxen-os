@@ -195,12 +195,13 @@ Ruxen OS passe sur **Ruxen Native**, un noyau écrit de zéro (aucune ligne de L
 - **Honnêteté** : pas encore testé sur du matériel réel, pas d'accélération graphique, pas de Wi-Fi. Le code de Ruxen Native n'est pas publié.
   > **Honesty**: not yet tested on real hardware, no graphics acceleration, no Wi-Fi. The Ruxen Native code is not published.
 
-| | | |
-|---|---|---|
-| <img src="docs/captures/noyau-logo.png" alt="Ruxen Native au démarrage / Ruxen Native at boot"> | <img src="docs/captures/noyau-tests.png" alt="Ruxen Native : tests automatiques / Ruxen Native: automated tests"> | <img src="docs/captures/noyau-bureau.png" alt="Bureau de Ruxen Native / Ruxen Native desktop"> |
+| | |
+|---|---|
+| <img src="docs/captures/noyau-logo.png" alt="Ruxen Native au démarrage / Ruxen Native at boot"> | <img src="docs/captures/noyau-tests.png" alt="Ruxen Native : tests automatiques / Ruxen Native: automated tests"> |
+| <img src="docs/captures/decembre-14/noyau-bureau.png" alt="Le bureau Ruxen sur Ruxen Native : fond, barre et dock / The Ruxen desktop on Ruxen Native: wallpaper, bar and dock"> | <img src="docs/captures/decembre-14/noyau-fenetres.png" alt="Fenêtres déplaçables sur Ruxen Native / Movable windows on Ruxen Native"> |
 
-*Captures du noyau dans QEMU : le démarrage (directement le logo, tout se passe en arrière-plan, sans défilement de texte à la Linux), le journal des tests automatiques en mode verbeux (les lignes rouges sont des pannes de programmes provoquées exprès, que le noyau isole), et le bureau avec deux applications en espace utilisateur.*
-> Kernel screenshots in QEMU: the boot (straight to the logo, everything in the background, no Linux-style scrolling text), the verbose automated test log (red lines are program crashes caused on purpose, which the kernel isolates), and the desktop with two user-space apps.
+*Captures du noyau dans QEMU (14 décembre 2026) : le démarrage (directement le logo, tout se passe en arrière-plan), le journal des tests automatiques en mode verbeux (les lignes rouges sont des pannes de programmes provoquées exprès, que le noyau isole), puis le bureau Ruxen qui commence à tourner sur le noyau maison : fond, barre et dock officiels, et fenêtres que l'on déplace à la souris. Le rendu (polices, verre) n'est pas encore celui de la version Linux.*
+> Kernel screenshots in QEMU (December 14, 2026): the boot (straight to the logo, everything in the background), the verbose automated test log (red lines are program crashes caused on purpose, which the kernel isolates), then the Ruxen desktop starting to run on the homemade kernel: official wallpaper, bar and dock, and windows you move with the mouse. The rendering (fonts, glass) does not yet match the Linux version.
 
 Détails, état et limites : [`docs/noyau-natif.md`](docs/noyau-natif.md).
 > Details, status and limits: [`docs/noyau-natif.md`](docs/noyau-natif.md).
